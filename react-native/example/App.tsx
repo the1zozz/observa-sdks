@@ -2,13 +2,16 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Application from 'expo-application';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { observa, type ObservaStats } from '@observa/react-native';
 
-// Set these in example/.env.local (see the README). On the Android emulator, the computer is 10.0.2.2.
+// Set the key in example/.env.local (see the README). Without an endpoint there, the app uses Observa on this computer:
+// the Android emulator reaches it at 10.0.2.2, the iOS simulator at localhost.
+const LOCAL_OBSERVA = Platform.OS === 'android' ? 'http://10.0.2.2:8090' : 'http://localhost:8090';
+
 observa.init({
   key: process.env.EXPO_PUBLIC_OBSERVA_KEY ?? '',
-  endpoint: process.env.EXPO_PUBLIC_OBSERVA_ENDPOINT ?? 'http://10.0.2.2:8090',
+  endpoint: process.env.EXPO_PUBLIC_OBSERVA_ENDPOINT || LOCAL_OBSERVA,
   storage: AsyncStorage,
   app: { version: Application.nativeApplicationVersion, build: Application.nativeBuildVersion, id: Application.applicationId },
   service: 'observa-example',
@@ -61,6 +64,9 @@ export default function App() {
           setTimeout(() => {
             throw new RangeError('Example uncaught error');
           }, 0);
+        }} />
+        <Button id="reject" label="Reject a promise (unhandled)" onPress={() => {
+          void Promise.reject(new TypeError('Example unhandled rejection'));
         }} />
         <Button id="flush" label="Send now" onPress={act('flushed', () => observa.flush())} />
         <Button id="reset" label="Sign out (reset)" onPress={act('reset', () => observa.reset())} />

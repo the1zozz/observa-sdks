@@ -145,6 +145,7 @@ export class ObservaClient {
       }
       if (this.settings.captureErrors) {
         this.teardown.push(this.env.onUncaughtError((error, fatal) => this.onUncaught(error, fatal)));
+        this.teardown.push(this.env.onUnhandledRejection((reason) => this.onRejection(reason)));
       }
       this.starting = this.start();
     });
@@ -469,7 +470,23 @@ export class ObservaClient {
     }
   }
 
-  private recordError(error: unknown, handled: boolean, fatal: boolean, properties: Properties | undefined, at: number): void {
+  /** A promise rejected and nobody handled it: the app goes on, so it is an `ERROR`, never `FATAL`. */
+  private onRejection(reason: unknown): void {
+    if (this.reportingError) return;
+    try {
+      this.reportingError = true;
+      if (!this.ready || this.closed) return;
+      this.recordError(reason, false, false, undefined, this.now(), 'unhandledRejection');
+    } catch (e) {
+      this.log('error capture failed', e);
+    } finally {
+      this.reportingError = false;
+    }
+  }
+
+  private recordError(
+    error: unknown, handled: boolean, fatal: boolean, properties: Properties | undefined, at: number, mechanism?: string,
+  ): void {
     const settings = this.settings;
     if (!settings) return;
     this.errorTimes = this.errorTimes.filter((t) => at - t < 60_000);
@@ -479,14 +496,17 @@ export class ObservaClient {
     }
     this.errorTimes.push(at);
     const report = describeError(error);
+    // `reject('timeout')` or `reject({ code: 503 })` has no class: name it after how it happened.
+    const kind = mechanism === 'unhandledRejection' && !isErrorLike(error) ? 'UnhandledRejection' : report.kind;
     this.enqueue('$error', {
       ...(properties ?? {}),
-      kind: report.kind,
+      kind,
       ...(report.message ? { message: report.message } : {}),
       ...(report.stack ? { stack: report.stack } : {}),
-      fingerprint: fingerprint(report.kind, report.stack ? topFrames(report.stack) : report.message ?? ''),
+      fingerprint: fingerprint(kind, report.stack ? topFrames(report.stack) : report.message ?? ''),
       level: fatal ? 'FATAL' : 'ERROR',
       handled,
+      ...(mechanism ? { mechanism } : {}),
       ...(settings.service ? { service: settings.service } : {}),
       ...(this.currentScreen ? { screen: this.currentScreen } : {}),
     }, undefined, at);
@@ -878,8 +898,12 @@ export function campaignOf(url: string): Campaign | undefined {
   return Object.keys(campaign).length > 0 ? campaign : undefined;
 }
 
+function isErrorLike(error: unknown): boolean {
+  return error instanceof Error || (!!error && typeof error === 'object' && 'message' in error);
+}
+
 export function describeError(error: unknown): { kind: string; message?: string; stack?: string } {
-  if (error instanceof Error || (error && typeof error === 'object' && 'message' in error)) {
+  if (isErrorLike(error)) {
     const e = error as { name?: unknown; message?: unknown; stack?: unknown };
     return {
       kind: typeof e.name === 'string' && e.name ? e.name : 'Error',
@@ -887,7 +911,13 @@ export function describeError(error: unknown): { kind: string; message?: string;
       stack: typeof e.stack === 'string' ? e.stack.slice(0, MAX_STACK) : undefined,
     };
   }
-  return { kind: 'Error', message: String(error).slice(0, MAX_MESSAGE) };
+  let message: string;
+  try {
+    message = error !== null && typeof error === 'object' ? JSON.stringify(error) ?? String(error) : String(error);
+  } catch {
+    message = String(error);
+  }
+  return { kind: 'Error', message: message.slice(0, MAX_MESSAGE) };
 }
 
 /**

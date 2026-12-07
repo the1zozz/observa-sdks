@@ -105,7 +105,7 @@ follow.
 | `app.opened` | Every launch, and back from the background | `fromBackground` |
 | `app.backgrounded` | The app goes to the background | — |
 | `screen.viewed` | `trackNavigation`, or your `screen()` calls | `name`, your properties |
-| `$error` | An uncaught JavaScript error | see [Errors](#errors) |
+| `$error` | An uncaught JavaScript error, or a promise rejection nobody handled | see [Errors](#errors) |
 
 Turn the app events off with `trackAppLifecycle: false` and error capture with `captureErrors: false`.
 
@@ -135,11 +135,17 @@ failure across releases, `handled: false`, the current screen and `level: FATAL`
 app's own handler still runs afterwards (the red screen in development, the crash in production). A fatal error is
 saved at once and sent on the next launch.
 
+Promise rejections nobody handled (an `async` function that fails with no `catch`) are sent too, in development and in
+production builds, with `mechanism: "unhandledRejection"` and `level: ERROR`, since the app goes on. React Native itself
+reports them only in development; there the usual "Uncaught (in promise)" message still shows. A rejection with a value
+that is not an error, such as `reject('timeout')`, has `kind: "UnhandledRejection"` and the value as its message. This
+needs Hermes, React Native's default engine; apps that run on JavaScriptCore get no rejection reports.
+
 Report errors you caught yourself with `observa.captureError(error, { properties: { orderId } })`. Set `service`
 (default: the app id) to name the app in **Errors**. At most `maxErrorsPerMinute` (60) are sent, so an error loop
 cannot flood the queue.
 
-Not captured yet: unhandled promise rejections, and native crashes (Java, Kotlin, Objective-C, Swift).
+Not captured yet: native crashes (Java, Kotlin, Objective-C, Swift).
 
 ## Your own servers
 
@@ -162,7 +168,7 @@ The header goes only to the hosts you list, and it never carries the user id.
 | `storage` | none (memory) | `AsyncStorage`, or any `{ getItem, setItem, removeItem }` |
 | `app` | none | `{ version, build, id }` |
 | `trackAppLifecycle` | `true` | The `app.*` events |
-| `captureErrors` | `true` | Uncaught errors as `$error` |
+| `captureErrors` | `true` | Uncaught errors and unhandled rejections as `$error` |
 | `service` | the app id | The name errors are grouped under |
 | `maxErrorsPerMinute` | 60 | |
 | `flushIntervalMs` | 5 000 | |

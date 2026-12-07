@@ -70,6 +70,7 @@ class FakePhone implements Environment {
   private stateListeners: Array<(state: AppStateName) => void> = [];
   private urlListeners: Array<(url: string) => void> = [];
   errorHandler: ((error: unknown, fatal: boolean) => void) | null = null;
+  rejectionHandler: ((reason: unknown) => void) | null = null;
   defaultHandlerCalls = 0;
 
   device() {
@@ -107,6 +108,13 @@ class FakePhone implements Environment {
     };
   }
 
+  onUnhandledRejection(handler: (reason: unknown) => void) {
+    this.rejectionHandler = handler;
+    return () => {
+      this.rejectionHandler = null;
+    };
+  }
+
   transport(): Transport {
     throw new Error('tests pass their own transport');
   }
@@ -123,6 +131,11 @@ class FakePhone implements Environment {
   crash(error: unknown, fatal = false) {
     this.errorHandler?.(error, fatal);
     this.defaultHandlerCalls++;
+  }
+
+  /** What Hermes does when a promise rejected and nobody handled it. */
+  reject(reason: unknown) {
+    this.rejectionHandler?.(reason);
   }
 }
 
@@ -557,6 +570,43 @@ describe('errors (contract §8)', () => {
     await settle(0);
     const saved = JSON.parse(storage.data.get('observa.queue')!).events as TrackedEvent[];
     expect(saved.at(-1)).toMatchObject({ type: '$error', body: { level: 'FATAL', handled: false } });
+  });
+
+  it('an unhandled promise rejection becomes $error, named after its class or, without one, UnhandledRejection', async () => {
+    const { client, transport, phone } = await launch({ trackAppLifecycle: false, maxBatchSize: 100 });
+    client.screen('Bookings');
+    phone.reject(new TypeError('Network request failed'));
+    phone.reject('timeout');
+    phone.reject({ code: 503, reason: 'busy' });
+    await client.flush();
+
+    const errors = transport.events().filter((e) => e.type === '$error');
+    expect(errors.map((e) => [e.body['kind'], e.body['message']])).toEqual([
+      ['TypeError', 'Network request failed'],
+      ['UnhandledRejection', 'timeout'],
+      ['UnhandledRejection', '{"code":503,"reason":"busy"}'],
+    ]);
+    for (const e of errors) {
+      expect(e.body).toMatchObject({ handled: false, level: 'ERROR', mechanism: 'unhandledRejection', screen: 'Bookings' });
+    }
+    expect(errors[1].body['fingerprint']).not.toBe(errors[0].body['fingerprint']);
+  });
+
+  it('captureErrors: false listens to neither uncaught errors nor rejections', async () => {
+    const { client, transport, phone } = await launch({ trackAppLifecycle: false, captureErrors: false });
+    expect(phone.errorHandler).toBeNull();
+    expect(phone.rejectionHandler).toBeNull();
+    phone.crash(new Error('boom'));
+    await client.flush();
+    expect(transport.events()).toEqual([]);
+    expect(phone.defaultHandlerCalls).toBe(1);
+  });
+
+  it('shutdown stops reporting rejections', async () => {
+    const { client, phone } = await launch({ trackAppLifecycle: false });
+    expect(phone.rejectionHandler).not.toBeNull();
+    await client.shutdown();
+    expect(phone.rejectionHandler).toBeNull();
   });
 
   it('captureError reports a caught error, and at most maxErrorsPerMinute are sent', async () => {
