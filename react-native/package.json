@@ -1,0 +1,34 @@
+{
+  "name": "@observa/react-native",
+  "version": "0.1.0",
+  "description": "Observa React Native SDK: screens, app opens, errors and your own events from iOS and Android apps. Never breaks the app.",
+  "main": "./lib/index.js",
+  "types": "./lib/index.d.ts",
+  "react-native": "./lib/index.js",
+  "files": [
+    "lib",
+    "src"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "prepack": "npm run build"
+  },
+  "peerDependencies": {
+    "react-native": ">=0.72"
+  },
+  "license": "UNLICENSED",
+  "private": false,
+  "devDependencies": {
+    "typescript": "5.8",
+    "vitest": "^5.0.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/the1zozz/observa-sdks.git",
+    "directory": "react-native"
+  },
+  "homepage": "https://github.com/the1zozz/observa-sdks/tree/main/react-native"
+}

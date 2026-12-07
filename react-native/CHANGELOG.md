@@ -1,0 +1,18 @@
+# React Native SDK changelog
+
+`@observa/react-native` is released from the same tag as the other SDKs: its package
+(`observa-react-native-<version>.tgz`) is attached to the GitHub release. It keeps its own version number.
+
+## 0.1.0 · not released yet
+
+The first version, for iOS and Android apps on React Native 0.72 or later, Expo included. No native code.
+
+- **Events:** `track`, `screen` and `trackNavigation` for React Navigation, `identify`, `setProfile`, `unsetProfile`,
+  `consent`, `reset`, `flush`, `shutdown` and `stats`, as in the SDK contract.
+- **By itself:** `app.installed`, `app.updated`, `app.opened` and `app.backgrounded`; uncaught JavaScript errors as
+  `$error`; the campaign tags of the link that opened the app.
+- **Offline and app kills:** the queue is kept on the phone and sent by the next launch with the same ids. It is sent
+  when the app goes to the background, and retried at once when it comes back.
+- **Device:** every event carries the system, the device type and model, the screen, the language, the time zone and
+  the app's version. Observa stores the system and device type from them (core change with this release).
+- **Your own servers:** `visitorHeaders(url)` for the hosts in `visitorHosts`.
