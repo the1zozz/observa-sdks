@@ -1,0 +1,26 @@
+{
+  "name": "example",
+  "version": "1.0.0",
+  "main": "index.ts",
+  "dependencies": {
+    "@observa/react-native": "file:observa-react-native-0.1.0.tgz",
+    "@react-native-async-storage/async-storage": "2.2.0",
+    "expo": "~58.1.1",
+    "expo-application": "~58.1.2",
+    "expo-status-bar": "~58.0.5",
+    "react": "19.3.0",
+    "react-native": "0.88.1"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "typescript": "~6.0.3"
+  },
+  "scripts": {
+    "start": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "web": "expo start --web",
+    "sdk": "cd .. && npm run build && npm pack --pack-destination example"
+  },
+  "private": true
+}

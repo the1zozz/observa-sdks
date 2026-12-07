@@ -4,7 +4,7 @@ What every Observa SDK does, whatever its language. The web SDK (`web`) and the 
 Python, Ruby and the others are written and reviewed against it. When an SDK cannot do something here, its README says
 so. Behaviour that is not in this contract is not promised to customers.
 
-**Version 1.1 · 2026-11-24** (§9 rules 8 and 9: one request across services). Version 1 · 2026-11-22: §9 added; §5: page exit within the browser's limit.
+**Version 1.2 · 2026-12-07** (§5: apps keep their queue across launches). Version 1.1 · 2026-11-24 (§9 rules 8 and 9: one request across services). Version 1 · 2026-11-22: §9 added; §5: page exit within the browser's limit.
 
 ## 1. Two kinds of SDK
 
@@ -86,6 +86,10 @@ named; an event is at most 32 KB once written. An invalid event is dropped and c
 - Browsers: when the page is hidden or closed, send what is left with `sendBeacon`. Browsers allow about 64 KB in all
   for what a closing page sends, so the beacons stay under that together. What doesn't fit is saved in the browser's
   storage (bounded) and sent first by the next page of the same site, with the same ids, so nothing is stored twice.
+
+- Apps (iOS, Android): the queue is also kept in the app's storage (bounded), sent when the app goes to the
+  background, and sent first by the next launch with the same ids, so an app killed offline or mid-request loses
+  nothing and stores nothing twice.
 
 ## 6. Answers and retries
 

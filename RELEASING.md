@@ -15,6 +15,8 @@ One tag releases everything: the Java SDK and Spring Boot starter (with the tag 
    - **Web:** `web/package.json` and `SDK_VERSION` in `web/src/client.ts` are the same. The install lines and the
      script tag name the new release, e.g. `releases/download/0.3.0/observa-web-0.7.0.tgz` and
      `observa-sdks@0.3.0/web/browser/observa.js`.
+   - **React Native:** `react-native/package.json` and `SDK_VERSION` in `react-native/src/client.ts` are the same,
+     and the install line names the new release.
 4. **The script file is current:** `cd web && npm run build` leaves `git status` clean. CI checks it too.
 5. **Commit:** "Release 0.3.0: …", through a pull request like any change.
 
@@ -34,10 +36,12 @@ git tag -a 0.3.0 -m "Release 0.3.0" && git push origin 0.3.0
    ```sh
    cd java && ./mvnw -B -q versions:set -DnewVersion=0.3.0 -DgenerateBackupPoms=false && ./mvnw -B -q package -DskipTests -Prelease && git checkout -- .
    cd ../web && npm ci && npm pack        # observa-web-0.7.0.tgz
+   cd ../react-native && npm ci && npm pack   # observa-react-native-0.1.0.tgz
    ```
 3. **The GitHub release** for the tag, with the changelog entries as its notes, and these files attached:
    - the Java jars (`observa-java`, its sources, `observa-logback`, `observa-spring-boot-starter`);
-   - `observa-web-<version>.tgz` and `web/browser/observa.js`.
+   - `observa-web-<version>.tgz` and `web/browser/observa.js`;
+   - `observa-react-native-<version>.tgz`.
 4. **Check as a stranger would**, with no token and a fresh cache:
    - **Java:** a fresh Maven cache (`-Dmaven.repo.local=…`) builds `java/examples/quickstart` from JitPack;
    - **npm:** `npm install <release tgz URL>` in an empty folder;

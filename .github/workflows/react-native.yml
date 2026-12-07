@@ -1,0 +1,40 @@
+# The React Native SDK: its tests, types and build, on the Node versions React Native tooling uses.
+name: React Native SDK
+
+on:
+  push:
+    branches: [main]
+    paths: ["react-native/**", "CONTRACT.md", ".github/workflows/react-native.yml"]
+  pull_request:
+    paths: ["react-native/**", "CONTRACT.md", ".github/workflows/react-native.yml"]
+
+concurrency:
+  group: react-native-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["20", "22"]
+    defaults:
+      run:
+        working-directory: react-native
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: react-native/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
