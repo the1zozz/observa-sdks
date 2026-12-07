@@ -38,7 +38,7 @@ export interface ObservaConfig {
   app?: AppInfo;
   /** `app.installed`, `app.updated`, `app.opened` and `app.backgrounded`. Default on. */
   trackAppLifecycle?: boolean;
-  /** Uncaught JavaScript errors as `$error` events. Default on. */
+  /** Uncaught JavaScript errors and unhandled promise rejections as `$error` events. Default on. */
   captureErrors?: boolean;
   /** The name errors are grouped under in Observa → Errors, e.g. `mobile-app`. Default: the app id when given. */
   service?: string;
@@ -158,5 +158,7 @@ export interface Environment {
   onUrl(listener: (url: string) => void): () => void;
   /** Calls `handler` for uncaught errors, then the handler that was there before (the red screen, the crash). */
   onUncaughtError(handler: (error: unknown, fatal: boolean) => void): () => void;
+  /** Calls `handler` for promise rejections nobody handled; in development they still show on screen. */
+  onUnhandledRejection(handler: (reason: unknown) => void): () => void;
   transport(timeoutMs: number): Transport;
 }

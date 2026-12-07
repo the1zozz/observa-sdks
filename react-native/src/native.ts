@@ -26,10 +26,21 @@ interface ErrorUtilsLike {
 
 declare function require(id: 'react-native'): ReactNative;
 
+interface HermesInternalLike {
+  hasPromise?(): boolean;
+  enablePromiseRejectionTracker?(options: {
+    allRejections: boolean;
+    onUnhandled(id: number, rejection: unknown): void;
+    onHandled(id: number): void;
+  }): void;
+}
+
 export function nativeEnvironment(): Environment {
   const RN = require('react-native');
   const ios = RN.Platform.OS === 'ios';
   let device: Properties | null = null;
+  // React Native's own handler, from before Observa's: it shows development errors on screen.
+  let appHandler: ((error: unknown, isFatal?: boolean) => void) | undefined;
 
   return {
     platform: ios ? 'IOS' : 'ANDROID',
@@ -57,6 +68,7 @@ export function nativeEnvironment(): Environment {
       const errorUtils = (globalThis as { ErrorUtils?: ErrorUtilsLike }).ErrorUtils;
       if (!errorUtils) return () => undefined;
       const previous = errorUtils.getGlobalHandler();
+      appHandler = previous;
       const ours = (error: unknown, isFatal?: boolean) => {
         try {
           handler(error, !!isFatal);
@@ -71,8 +83,58 @@ export function nativeEnvironment(): Environment {
       };
     },
 
+    onUnhandledRejection(handler) {
+      // Hermes, React Native's engine since 0.70, tracks rejections. React Native turns it on only in development, to
+      // show them on screen, and leaves production apps with nothing; Observa turns it on in both and keeps the
+      // development behaviour. JavaScriptCore apps are not covered.
+      const g = globalThis as { HermesInternal?: HermesInternalLike; ErrorUtils?: ErrorUtilsLike; __DEV__?: boolean };
+      const hermes = g.HermesInternal;
+      if (!hermes?.hasPromise?.() || typeof hermes.enablePromiseRejectionTracker !== 'function') return () => undefined;
+      const dev = g.__DEV__ === true;
+      let active = true;
+      hermes.enablePromiseRejectionTracker({
+        allRejections: true,
+        onUnhandled(id, rejection) {
+          if (active) {
+            try {
+              handler(rejection);
+            } catch {
+              /* never into the app */
+            }
+          }
+          if (dev) {
+            // What React Native shows in development: an error toast, never the red screen.
+            const show = appHandler ?? g.ErrorUtils?.getGlobalHandler();
+            const message = describeRejection(rejection);
+            show?.(new Error(`Uncaught (in promise, id: ${id})${message ? `: "${message}"` : ''}`), false);
+          }
+        },
+        onHandled(id) {
+          if (dev) {
+            console.warn(`Promise rejection handled (id: ${id})\nThis means you can ignore any previous messages of the form `
+              + `"Uncaught (in promise, id: ${id})"`);
+          }
+        },
+      });
+      // Hermes has no way to turn tracking off again: stop reporting, keep the development behaviour.
+      return () => {
+        active = false;
+      };
+    },
+
     transport: fetchTransport,
   };
+}
+
+function describeRejection(rejection: unknown): string {
+  if (rejection === undefined) return '';
+  if (rejection instanceof Error) return Error.prototype.toString.call(rejection);
+  if (typeof rejection === 'string') return rejection;
+  try {
+    return JSON.stringify(rejection) ?? String(rejection);
+  } catch {
+    return String(rejection);
+  }
 }
 
 function describeDevice(RN: ReactNative, ios: boolean): Properties {
