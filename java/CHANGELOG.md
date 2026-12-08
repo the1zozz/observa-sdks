@@ -3,7 +3,7 @@
 The Java SDK (`observa-java`) and the Spring Boot starter (`observa-spring-boot-starter`) are released together, with
 the same version. Each version is published once, from a tag named after the version (`0.2.0`).
 
-## Unreleased
+## 0.4.0 · 8 December 2026
 
 - **Spring Boot starter: OpenFeign forwards the visitor** (OBS-366). Calls made through OpenFeign carried no
   `Observa-Visitor` header, so the services behind them did not know the visitor: their `track(null, …)` events were
