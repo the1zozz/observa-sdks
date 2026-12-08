@@ -3,7 +3,7 @@
 `@observa/react-native` is released from the same tag as the other SDKs: its package
 (`observa-react-native-<version>.tgz`) is attached to the GitHub release. It keeps its own version number.
 
-## 0.1.0 · not released yet
+## 0.1.0 · 8 December 2026 (release 0.4.0)
 
 The first version, for iOS and Android apps on React Native 0.72 or later, Expo included. No native code.
 

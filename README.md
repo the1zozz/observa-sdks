@@ -6,9 +6,9 @@ do, and what happens in your systems, on one timeline per person.
 | SDK | For | Install | Guide |
 |---|---|---|---|
 | **Web** `@observa/web` 0.7.0 | Any browser app: Angular, React, Vue, Next.js; plain HTML with one `<script>` tag | `npm install https://github.com/the1zozz/observa-sdks/releases/download/0.3.0/observa-web-0.7.0.tgz` | [web/README.md](web/README.md) |
-| **React Native** `@observa/react-native` 0.1.0 | iOS and Android apps on React Native 0.72+, Expo included | `npm install` the `observa-react-native-0.1.0.tgz` of the next release | [react-native/README.md](react-native/README.md) |
-| **Java** `observa-java` | Any Java 8, 11, 17 or 25 application | `com.github.the1zozz.observa-sdks:observa-java:0.3.0` from [JitPack](https://jitpack.io/#the1zozz/observa-sdks) | [java/README.md](java/README.md) |
-| **Spring Boot starter** | Spring Boot 2.7, 3 and 4 | `com.github.the1zozz.observa-sdks:observa-spring-boot-starter:0.3.0` from JitPack | [java/observa-spring-boot-starter](java/observa-spring-boot-starter/README.md) |
+| **React Native** `@observa/react-native` 0.1.0 | iOS and Android apps on React Native 0.72+, Expo included | `npm install https://github.com/the1zozz/observa-sdks/releases/download/0.4.0/observa-react-native-0.1.0.tgz` | [react-native/README.md](react-native/README.md) |
+| **Java** `observa-java` | Any Java 8, 11, 17 or 25 application | `com.github.the1zozz.observa-sdks:observa-java:0.4.0` from [JitPack](https://jitpack.io/#the1zozz/observa-sdks) | [java/README.md](java/README.md) |
+| **Spring Boot starter** | Spring Boot 2.7, 3 and 4 | `com.github.the1zozz.observa-sdks:observa-spring-boot-starter:0.4.0` from JitPack | [java/observa-spring-boot-starter](java/observa-spring-boot-starter/README.md) |
 
 **Start here:** the [developer guide](DEVELOPER-GUIDE.md) covers keys, the rules both sides follow, the browser and the
 server step by step, and how to check it works.
@@ -26,7 +26,7 @@ server step by step, and how to check it works.
 <dependency>
   <groupId>com.github.the1zozz.observa-sdks</groupId>
   <artifactId>observa-java</artifactId>
-  <version>0.3.0</version>
+  <version>0.4.0</version>
 </dependency>
 ```
 

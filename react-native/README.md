@@ -37,7 +37,7 @@ The SDK is not on the public npm registry yet. Install it from its file on the
 [GitHub release](https://github.com/the1zozz/observa-sdks/releases), together with a storage for the phone:
 
 ```sh
-npm install https://github.com/the1zozz/observa-sdks/releases/download/<release>/observa-react-native-0.1.0.tgz
+npm install https://github.com/the1zozz/observa-sdks/releases/download/0.4.0/observa-react-native-0.1.0.tgz
 npx expo install @react-native-async-storage/async-storage   # or: npm install @react-native-async-storage/async-storage
 ```
 
