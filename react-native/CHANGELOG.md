@@ -3,6 +3,14 @@
 `@observa/react-native` is released from the same tag as the other SDKs: its package
 (`observa-react-native-<version>.tgz`) is attached to the GitHub release. It keeps its own version number.
 
+## Unreleased
+
+- **Push notifications:** `setPushToken(token, { provider })` gives Observa the phone's Firebase (or Apple) token, which
+  Observa keeps on the person's profile with push consent; it follows sign-in and sign-out and is sent again when it
+  could not be. `removePushToken()` stops the notifications. `notificationOpened(data)` reports that the app was opened
+  from one of Observa's notifications, keeps its campaign tags and returns the link to open. Needs Observa with mobile
+  push (Firebase connections).
+
 ## 0.1.0 · 8 December 2026 (release 0.4.0)
 
 The first version, for iOS and Android apps on React Native 0.72 or later, Expo included. No native code.

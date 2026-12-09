@@ -13,6 +13,21 @@ export interface KeyValueStorage {
   removeItem(key: string): Promise<void> | void;
 }
 
+/**
+ * Who delivers the phone's notifications: Firebase Cloud Messaging (`fcm`, a token from
+ * `@react-native-firebase/messaging`, or from `expo-notifications` on Android) or Apple's push service (`apns`, the
+ * raw device token from `expo-notifications` on iOS).
+ */
+export type PushProvider = 'fcm' | 'apns';
+
+export interface PushTokenOptions {
+  /** Default `fcm`. */
+  provider?: PushProvider;
+}
+
+/** A notification's data (`remoteMessage.data`, or `notification.request.content.data` with expo-notifications). */
+export type NotificationData = Record<string, unknown>;
+
 /** The app's own version, shown with every event (`context.app`). */
 export interface AppInfo {
   /** The version people see, e.g. `2.4.0`. */

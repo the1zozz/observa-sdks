@@ -68,6 +68,12 @@ export default function App() {
         <Button id="reject" label="Reject a promise (unhandled)" onPress={() => {
           void Promise.reject(new TypeError('Example unhandled rejection'));
         }} />
+        <Button id="push" label="Register a test push token" onPress={async () => {
+          // A stand-in token: with no Firebase connection, Observa's notifications for it land in Engage → Test inbox.
+          const ok = await observa.setPushToken(`test-token-${Platform.OS}`);
+          setLast(ok ? 'push token registered' : 'push token not registered');
+        }} />
+        <Button id="unpush" label="Stop notifications" onPress={act('push token removed', () => { void observa.removePushToken(); })} />
         <Button id="flush" label="Send now" onPress={act('flushed', () => observa.flush())} />
         <Button id="reset" label="Sign out (reset)" onPress={act('reset', () => observa.reset())} />
 
