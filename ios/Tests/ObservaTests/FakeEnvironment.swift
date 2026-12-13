@@ -102,6 +102,7 @@ final class FakeTransport: Transport {
         defer { lock.unlock() }
         requests.append(Request(url: url, body: body))
         if offline { return TransportResponse(status: 0) }
+        if !url.contains("/ingest/v1/client/") || url.hasSuffix("/client/messages") { return TransportResponse(status: 204) }
         return answers.isEmpty ? TransportResponse(status: 202, body: #"{"accepted":1,"rejected":0}"#) : answers.removeFirst()
     }
 
@@ -110,6 +111,24 @@ final class FakeTransport: Transport {
         requests.removeAll()
         lock.unlock()
     }
+
+    /// The person's messages, as Observa would answer them.
+    var inbox: [[String: Any]] = []
+    private(set) var fetches: [String] = []
+    var fetchStatus = 200
+
+    func get(url: String) -> TransportResponse {
+        lock.lock()
+        defer { lock.unlock() }
+        fetches.append(url)
+        let body = try! JSONSerialization.data(withJSONObject: ["messages": inbox])
+        return TransportResponse(status: fetchStatus, body: String(data: body, encoding: .utf8))
+    }
+
+    /// Reports to a message's shown and click links.
+    var reports: [String] { requests.map { $0.url }.filter { $0.contains("/e/") } }
+    /// read, unread and delete.
+    var marks: [[String: Any]] { requests.filter { $0.url.hasSuffix("/client/messages") }.map { $0.json } }
 
     var batches: [Request] { requests.filter { $0.url.hasSuffix("/client/events") } }
     var events: [[String: Any]] { batches.flatMap { $0.events } }
@@ -160,5 +179,31 @@ final class FakeEnvironment: Environment {
     }
 
     func log(_ message: String) {}
+
+    /// False: the app is not on screen, so a pop-up waits.
+    var onScreen = true
+    /// The pop-ups shown, with what their × and button do.
+    final class Popup {
+        let message: InAppMessage
+        let clicked: () -> Void
+        let closed: () -> Void
+        var hidden = false
+        init(_ message: InAppMessage, _ clicked: @escaping () -> Void, _ closed: @escaping () -> Void) {
+            self.message = message
+            self.clicked = clicked
+            self.closed = closed
+        }
+    }
+    var popups: [Popup] = []
+    var opened: [String] = []
+
+    func showMessage(_ message: InAppMessage, clicked: @escaping () -> Void, closed: @escaping () -> Void) -> Cancellable? {
+        guard onScreen else { return nil }
+        let popup = Popup(message, clicked, closed)
+        popups.append(popup)
+        return Cancellable { popup.hidden = true }
+    }
+
+    func openUrl(_ url: String) { opened.append(url) }
     func warn(_ message: String) { warnings.append(message) }
 }

@@ -88,6 +88,40 @@ final class AppleEnvironment: Environment {
         #endif
     }
 
+    // MARK: - in-app messages
+
+    #if canImport(UIKit) && !os(watchOS)
+    func showMessage(_ message: InAppMessage, clicked: @escaping () -> Void, closed: @escaping () -> Void) -> Cancellable? {
+        // UIKit only on the main thread; the SDK's queue waits a moment for the answer (is the app on screen?).
+        var shown: InAppWindow?
+        let work = {
+            guard UIApplication.shared.applicationState == .active else { return }
+            shown = InAppWindow(message, clicked: clicked, closed: closed)
+        }
+        if Thread.isMainThread {
+            work()
+        } else {
+            let done = DispatchSemaphore(value: 0)
+            DispatchQueue.main.async {
+                work()
+                done.signal()
+            }
+            guard done.wait(timeout: .now() + 2) == .success else { return nil }
+        }
+        guard let window = shown else { return nil }
+        return Cancellable { DispatchQueue.main.async { window.dismiss() } }
+    }
+
+    func openUrl(_ url: String) {
+        guard let target = URL(string: url) else { return }
+        DispatchQueue.main.async { UIApplication.shared.open(target) }
+    }
+    #endif
+
+    func onMain(_ task: @escaping () -> Void) {
+        if Thread.isMainThread { task() } else { DispatchQueue.main.async(execute: task) }
+    }
+
     // MARK: - crashes
 
     func onCrash(_ handler: @escaping (CrashReport) -> Void) -> Cancellable {
@@ -229,6 +263,22 @@ final class URLSessionTransport: Transport {
         configuration.timeoutIntervalForResource = timeout * 2
         configuration.httpAdditionalHeaders = ["User-Agent": "\(library)/\(sdkVersion)"]
         session = URLSession(configuration: configuration)
+    }
+
+    func get(url: String) -> TransportResponse {
+        guard let target = URL(string: url) else { return TransportResponse(status: 400) }
+        var request = URLRequest(url: target)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let done = DispatchSemaphore(value: 0)
+        var answer = TransportResponse(status: 0)
+        session.dataTask(with: request) { data, response, _ in
+            if let http = response as? HTTPURLResponse {
+                answer = TransportResponse(status: http.statusCode, body: data.flatMap { String(data: $0, encoding: .utf8) })
+            }
+            done.signal()
+        }.resume()
+        done.wait()
+        return answer
     }
 
     func send(url: String, body: Data) -> TransportResponse {

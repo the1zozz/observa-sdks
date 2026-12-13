@@ -19,3 +19,7 @@ The first version, for iPhone and iPad apps on iOS 13 or later, in SwiftUI or UI
   sign-in and sign-out. `removePushToken`; `notificationOpened(userInfo)` reports the open and returns the link;
   `isSilent(userInfo)` for Observa's quiet install check.
 - **Your servers:** `visitorHeaders(for:)` for the hosts in `visitorHosts`.
+- **In-app messages:** the person's pop-ups from campaigns and journeys, shown in a window above the app (a card, a top
+  or bottom card, or the whole screen; right to left for Arabic) and reported shown and clicked; an inbox with
+  `messages`, `onMessagesChange`, `markMessageRead`, `markMessageUnread` and `deleteMessage`. `inAppMessages`,
+  `onInAppMessage` and `onInAppClick` in the config.

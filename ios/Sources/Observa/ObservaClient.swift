@@ -20,6 +20,10 @@ private let maxEarlyCalls = 1_000
 private let saveDelay: TimeInterval = 1
 /// How long a crashing thread waits for the SDK to send its error.
 private let crashWait: TimeInterval = 2
+/// How long after sign-in or one of the app's events the SDK looks for messages a campaign may have sent.
+private let messageDelay: TimeInterval = 4
+/// Events the SDK records by itself: a campaign doesn't answer them, so they don't prompt a look for messages.
+private let automatic: Set<String> = ["screen.viewed", "app.opened", "app.backgrounded", "app.installed", "app.updated"]
 
 enum Keys {
     static let anonymousId = "observa.aid"
@@ -28,7 +32,9 @@ enum Keys {
     static let queue = "observa.queue"
     static let app = "observa.app"
     static let push = "observa.push"
-    static let all = [anonymousId, userId, session, queue, app, push]
+    /// The in-app pop-ups this phone has shown, newest last.
+    static let shown = "observa.shown"
+    static let all = [anonymousId, userId, session, queue, app, push, shown]
 }
 
 private struct Entry {
@@ -124,6 +130,8 @@ final class ObservaClient {
     private var errorTimes: [Date] = []
     private var reportedOpens: [String] = []
     private var reportingCrash = false
+    /// The person's in-app messages; nil until `start`, and when the SDK is off.
+    private(set) var messages: MessageCenter?
 
     init(env: Environment) {
         self.env = env
@@ -180,6 +188,12 @@ final class ObservaClient {
             if storage == nil {
                 env.warn("no storage: every launch is a new visitor, and events not yet sent are lost when the app closes.")
             }
+            messages = MessageCenter(
+                env: env, transport: transport!, context: { [weak self] in self?.messageContext() },
+                saved: SavedState(get: { [weak self] key in self?.locked { self?.cache[key] } ?? nil },
+                                  put: { [weak self] key, value in self?.locked { self?.write(key, value) } }),
+                popups: settings.inAppMessages, onMessage: settings.onInAppMessage, onClick: settings.onInAppClick,
+                log: { [weak self] message in self?.log(message) })
             if settings.captureErrors {
                 teardown.append(env.onCrash { [weak self] report in self?.onCrash(report) })
             }
@@ -225,6 +239,7 @@ final class ObservaClient {
         guard go else { return }
         pump()
         syncPush(nil)
+        if locked({ config?.inAppMessages == true }) { messages?.soon(1) }
     }
 
     /// Events a previous launch could not send go first, for the same key only.
@@ -282,6 +297,7 @@ final class ObservaClient {
             self.write(Keys.userId, userId)
             self.enqueue("$identify", traits, nil, at)
             self.env.scheduler.execute { self.syncPush(nil) }
+            if self.config?.inAppMessages == true { self.messages?.soon(messageDelay) }
         }
     }
 
@@ -332,6 +348,7 @@ final class ObservaClient {
             self.erase(Keys.userId)
             self.erase(Keys.anonymousId)
             self.erase(Keys.session)
+            self.messages?.clear()
             self.env.scheduler.execute { self.syncPush(nil) }
         }
     }
@@ -535,6 +552,7 @@ final class ObservaClient {
             timer = nil
             teardown.forEach { $0.cancel() }
             teardown.removeAll()
+            messages?.stop()
             saveQueue(now: true)
         }
     }
@@ -553,8 +571,10 @@ final class ObservaClient {
                 if lifecycle { enqueue("app.opened", ["fromBackground": true], nil, at) }
                 env.scheduler.execute { [weak self] in self?.pump() }
                 env.scheduler.execute { [weak self] in self?.syncPush(nil) }
+                if config?.inAppMessages == true { messages?.soon(0) }
             }
             appState = .active
+            messages?.appShown()
         } else if appState != .background {
             appState = .background
             if lifecycle { enqueue("app.backgrounded", [:], nil, at) }
@@ -696,6 +716,13 @@ final class ObservaClient {
             sent += batch.count - refused
             rejected += refused
             log("sent \(batch.count - refused) events" + (refused > 0 ? ", \(refused) refused" : ""))
+            // A campaign may answer one of these events with an in-app message: look a moment later.
+            if config?.inAppMessages == true, batch.contains(where: { entry in
+                let type = entry.event["type"] as? String ?? ""
+                return !type.hasPrefix("$") && !automatic.contains(type)
+            }) {
+                messages?.soon(messageDelay)
+            }
             attempt = 0
             retryAt = .distantPast
             splitTo = 0
@@ -826,6 +853,14 @@ final class ObservaClient {
     private func erase(_ key: String) {
         cache[key] = nil
         storage?.remove(key, now: false)
+    }
+
+    /// Who asks for messages: only once the saved state is read, so the anonymous id is this phone's own.
+    private func messageContext() -> MessageContext? {
+        locked {
+            guard let config = config, config.enabled, ready, !closed else { return nil }
+            return MessageContext(endpoint: endpoint, key: config.key, anonymousId: anonymousId())
+        }
     }
 
     private func anonymousId() -> String {
