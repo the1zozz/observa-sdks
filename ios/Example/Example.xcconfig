@@ -1,0 +1,4 @@
+// The key stays out of the repository: put OBSERVA_KEY = pk_… in Local.xcconfig next to this file (ignored by git).
+OBSERVA_ENDPOINT = http:/$()/localhost:8090
+OBSERVA_KEY =
+#include? "Local.xcconfig"

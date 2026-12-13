@@ -19,6 +19,8 @@ One tag releases everything: the Java SDK and Spring Boot starter (with the tag 
      and the install line names the new release.
    - **Android:** `SDK_VERSION` in `android/observa-android/src/main/kotlin/.../ObservaClient.kt` is the version in
      `android/CHANGELOG.md`. Its Maven version is the tag, given by JitPack.
+   - **iOS:** `sdkVersion` in `ios/Sources/Observa/ObservaClient.swift` is the version in `ios/CHANGELOG.md`. Swift
+     Package Manager takes the package from the tag itself.
 4. **The script file is current:** `cd web && npm run build` leaves `git status` clean. CI checks it too.
 5. **Commit:** "Release 0.3.0: …", through a pull request like any change.
 
@@ -47,6 +49,8 @@ git tag -a 0.3.0 -m "Release 0.3.0" && git push origin 0.3.0
    - the Android library, `android/observa-android/build/outputs/aar/observa-android-release.aar`
      (`cd android && ./gradlew :observa-android:assembleRelease`).
 4. **Check as a stranger would**, with no token and a fresh cache:
+   - **iOS:** a new Swift package that depends on `https://github.com/the1zozz/observa-sdks` `from: "<tag>"` resolves
+     and builds (`swift build`);
    - **Java:** a fresh Maven cache (`-Dmaven.repo.local=…`) builds `java/examples/quickstart` from JitPack;
    - **npm:** `npm install <release tgz URL>` in an empty folder;
    - **script tag:** the jsDelivr URL of the script answers 200 with `@observa/web <version>` on its first line.
