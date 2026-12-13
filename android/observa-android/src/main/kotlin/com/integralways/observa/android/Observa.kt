@@ -150,6 +150,52 @@ public object Observa {
     @JvmStatic
     public fun isSilent(data: Map<String, String?>?): Boolean = data?.get("observa") == "check"
 
+    // ---- in-app messages ----
+
+    /**
+     * The person's inbox, newest first, as last fetched: messages from campaigns and journeys that keep them in the
+     * inbox, with whether each was read. [refreshMessages] or [addMessagesListener] to have it fetched.
+     */
+    @JvmStatic
+    public fun messages(): List<InAppMessage> = client?.messages?.inbox() ?: emptyList()
+
+    /** How many inbox messages are unread, as last fetched (for a badge). */
+    @JvmStatic
+    public fun unreadMessages(): Int = client?.messages?.unread() ?: 0
+
+    /** Called with the inbox, on the main thread, whenever it changes (fetched, read, deleted). */
+    @JvmStatic
+    public fun addMessagesListener(listener: InboxListener) {
+        client?.messages?.addListener(listener)
+    }
+
+    @JvmStatic
+    public fun removeMessagesListener(listener: InboxListener) {
+        client?.messages?.removeListener(listener)
+    }
+
+    /** Asks Observa for the person's messages now (the listeners hear the answer), and shows a pop-up that is waiting. */
+    @JvmStatic
+    public fun refreshMessages() {
+        client?.messages?.refresh()
+    }
+
+    @JvmStatic
+    public fun markMessageRead(id: String) {
+        client?.messages?.mark(id, "read")
+    }
+
+    @JvmStatic
+    public fun markMessageUnread(id: String) {
+        client?.messages?.mark(id, "unread")
+    }
+
+    /** Removes the message from the person's inbox, on every phone and browser. */
+    @JvmStatic
+    public fun deleteMessage(id: String) {
+        client?.messages?.mark(id, "delete")
+    }
+
     // ---- your servers ----
 
     /**

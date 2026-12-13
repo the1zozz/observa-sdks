@@ -95,7 +95,26 @@ internal class FakeTransport : Transport {
     override fun send(url: String, body: String): TransportResponse {
         synchronized(requests) { requests += Request(url, body) }
         failWith?.let { throw it }
+        if (!url.contains("/ingest/v1/client/")) return TransportResponse(204)
+        if (url.endsWith("/client/messages")) return TransportResponse(204)
         return answers.removeFirstOrNull() ?: TransportResponse(202, """{"accepted":1,"rejected":0}""")
+    }
+
+    /** The person's messages, as Observa would answer them. */
+    var inbox: JSONArray = JSONArray()
+    val fetches = ArrayList<String>()
+    var fetchStatus = 200
+
+    override fun get(url: String): TransportResponse {
+        synchronized(fetches) { fetches += url }
+        return TransportResponse(fetchStatus, JSONObject().put("messages", JSONArray(inbox.toString())).toString())
+    }
+
+    /** Reports to a message's shown and click links. */
+    val reports: List<String> get() = synchronized(requests) { requests.map { it.url }.filter { it.contains("/e/") } }
+    /** read, unread and delete. */
+    val marks: List<JSONObject> get() = synchronized(requests) {
+        requests.filter { it.url.endsWith("/client/messages") }.map { it.json }
     }
 
     val batches: List<Request> get() = synchronized(requests) { requests.filter { it.url.endsWith("/client/events") } }
@@ -145,6 +164,27 @@ internal class FakeEnvironment(
     }
 
     override fun log(message: String, error: Throwable?) = Unit
+
+    /** False: no activity in front, so a pop-up waits. */
+    var activityInFront = true
+    /** The pop-ups shown, with what their × and button do. */
+    val popups = ArrayList<Popup>()
+    val opened = ArrayList<String>()
+
+    class Popup(val message: InAppMessage, val clicked: () -> Unit, val closed: () -> Unit) {
+        var hidden = false
+    }
+
+    override fun showMessage(message: InAppMessage, clicked: () -> Unit, closed: () -> Unit): Cancellable? {
+        if (!activityInFront) return null
+        val popup = Popup(message, clicked, closed)
+        popups += popup
+        return Cancellable { popup.hidden = true }
+    }
+
+    override fun openUrl(url: String) {
+        opened += url
+    }
 
     override fun warn(message: String) {
         warnings += message

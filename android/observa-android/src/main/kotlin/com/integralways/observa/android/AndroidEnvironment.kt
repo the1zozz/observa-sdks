@@ -5,9 +5,13 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -15,6 +19,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Collections
 import java.util.Locale
+import java.lang.ref.WeakReference
 import java.util.TimeZone
 import java.util.WeakHashMap
 import java.util.concurrent.Executors
@@ -87,6 +92,9 @@ internal class AndroidEnvironment(context: Context) : Environment {
     private val appStateListeners = Collections.synchronizedList(ArrayList<(AppState) -> Unit>())
     private val activityListeners = Collections.synchronizedList(ArrayList<(ActivityShown) -> Unit>())
     private var lifecycle: Application.ActivityLifecycleCallbacks? = null
+    /** The activity in front, for pop-ups; null between a pause and the next resume. */
+    @Volatile private var resumed: WeakReference<Activity>? = null
+    private val main = Handler(Looper.getMainLooper())
 
     override fun onAppState(listener: (AppState) -> Unit): Cancellable {
         watchActivities()
@@ -127,13 +135,16 @@ internal class AndroidEnvironment(context: Context) : Environment {
             }
 
             override fun onActivityResumed(activity: Activity) {
+                resumed = WeakReference(activity)
                 val intent = activity.intent
                 val fresh = intent != null && seen.put(intent, true) == null
                 shown(activity, if (fresh) intent else null)
             }
 
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
-            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) {
+                if (resumed?.get() === activity) resumed = null
+            }
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
             override fun onActivityDestroyed(activity: Activity) = Unit
         }
@@ -160,6 +171,39 @@ internal class AndroidEnvironment(context: Context) : Environment {
         }
         val event = ActivityShown(activity.javaClass.simpleName, intent?.dataString, extras)
         synchronized(activityListeners) { activityListeners.toList() }.forEach { safely { it(event) } }
+    }
+
+    // ---- in-app messages ----
+
+    override fun showMessage(message: InAppMessage, clicked: () -> Unit, closed: () -> Unit): Cancellable? {
+        watchActivities()
+        val activity = resumed?.get()?.takeUnless { it.isFinishing || it.isDestroyed } ?: return null
+        var view: InAppView? = null
+        main.post {
+            if (activity.isFinishing || activity.isDestroyed) {
+                closed()
+                return@post
+            }
+            try {
+                view = InAppView(activity, message, clicked, closed).also { it.show() }
+            } catch (e: RuntimeException) {
+                Log.d(TAG, "showing a pop-up failed", e)
+                closed()
+            }
+        }
+        return Cancellable { main.post { view?.dismiss() } }
+    }
+
+    override fun openUrl(url: String) {
+        try {
+            application.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: ActivityNotFoundException) {
+            Log.d(TAG, "nothing on the phone opens $url")
+        }
+    }
+
+    override fun onMain(task: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) task() else main.post(task)
     }
 
     // ---- crashes ----
@@ -213,8 +257,31 @@ internal class PreferencesStore(private val prefs: SharedPreferences) : KeyValue
     }
 }
 
-/** A POST with a timeout; a network error or a timeout answers status 0, which is retried. */
+/** A POST (or a GET) with a timeout; a network error or a timeout answers status 0, which is retried. */
 internal class HttpTransport(private val timeoutMs: Int) : Transport {
+    override fun get(url: String): TransportResponse {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+                useCaches = false
+                setRequestProperty("User-Agent", "$LIBRARY/$SDK_VERSION (Android ${Build.VERSION.RELEASE})")
+            }
+            val status = connection.responseCode
+            val text = try {
+                (if (status >= 400) connection.errorStream else connection.inputStream)?.let { readAll(it) }
+            } catch (e: Exception) {
+                null
+            }
+            TransportResponse(status, text)
+        } catch (e: Exception) {
+            TransportResponse(0)
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
     override fun send(url: String, body: String): TransportResponse {
         var connection: HttpURLConnection? = null
         return try {

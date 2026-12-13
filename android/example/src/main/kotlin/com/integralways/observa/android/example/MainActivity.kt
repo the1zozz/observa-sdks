@@ -12,12 +12,16 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.google.firebase.messaging.FirebaseMessaging
 import com.integralways.observa.android.ConsentOptions
+import com.integralways.observa.android.InAppMessage
+import com.integralways.observa.android.InboxListener
 import com.integralways.observa.android.Observa
 
 /** One button per call, and what the SDK has done so far. */
 class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var push: TextView
+    private lateinit var inbox: LinearLayout
+    private val inboxListener = InboxListener { messages -> showInbox(messages) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,6 +63,10 @@ class MainActivity : Activity() {
         })
         layout.addView(button("Sign out (reset)") { Observa.reset() })
         layout.addView(button("Send now") { Observa.flush() })
+        layout.addView(button("Refresh messages") { Observa.refreshMessages() })
+        inbox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        layout.addView(inbox)
+        showInbox(Observa.messages())
         setContentView(ScrollView(this).apply { addView(layout) })
         openedFrom(intent)
     }
@@ -72,6 +80,41 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refresh()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Observa.addMessagesListener(inboxListener)
+    }
+
+    override fun onStop() {
+        Observa.removeMessagesListener(inboxListener)
+        super.onStop()
+    }
+
+    /** The person's in-app inbox: what campaigns kept for them, with read, unread and delete. */
+    private fun showInbox(messages: List<InAppMessage>) {
+        inbox.removeAllViews()
+        inbox.addView(TextView(this).apply {
+            textSize = 20f
+            setPadding(0, 32, 0, 8)
+            text = "Inbox (${messages.count { !it.read }} unread)"
+        })
+        if (messages.isEmpty()) inbox.addView(TextView(this).apply { text = "Empty." })
+        messages.forEach { message ->
+            inbox.addView(TextView(this).apply {
+                textSize = 16f
+                setPadding(0, 16, 0, 0)
+                textDirection = if (message.language == "ar") TextView.TEXT_DIRECTION_RTL else TextView.TEXT_DIRECTION_LTR
+                text = listOfNotNull(if (message.read) null else "●", message.title, message.body).joinToString("  ")
+            })
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(button(if (message.read) "Mark unread" else "Mark read") {
+                if (message.read) Observa.markMessageUnread(message.id) else Observa.markMessageRead(message.id)
+            })
+            row.addView(button("Delete") { Observa.deleteMessage(message.id) })
+            inbox.addView(row)
+        }
     }
 
     /** A tap on one of Observa's notifications: the open is reported, and this is the link to show. */
