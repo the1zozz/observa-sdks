@@ -17,6 +17,8 @@ One tag releases everything: the Java SDK and Spring Boot starter (with the tag 
      `observa-sdks@0.3.0/web/browser/observa.js`.
    - **React Native:** `react-native/package.json` and `SDK_VERSION` in `react-native/src/client.ts` are the same,
      and the install line names the new release.
+   - **Flutter:** `flutter/pubspec.yaml` and `sdkVersion` in `flutter/lib/src/client.dart` are the same, and the
+     install lines in `flutter/README.md` name the new tag (`ref:`).
 4. **The script file is current:** `cd web && npm run build` leaves `git status` clean. CI checks it too.
 5. **Commit:** "Release 0.3.0: …", through a pull request like any change.
 
@@ -43,6 +45,7 @@ git tag -a 0.3.0 -m "Release 0.3.0" && git push origin 0.3.0
    - `observa-web-<version>.tgz` and `web/browser/observa.js`;
    - `observa-react-native-<version>.tgz`.
 4. **Check as a stranger would**, with no token and a fresh cache:
+   - **Flutter:** a new app (`flutter create`) with the git dependency at the tag runs `flutter pub get`;
    - **Java:** a fresh Maven cache (`-Dmaven.repo.local=…`) builds `java/examples/quickstart` from JitPack;
    - **npm:** `npm install <release tgz URL>` in an empty folder;
    - **script tag:** the jsDelivr URL of the script answers 200 with `@observa/web <version>` on its first line.
