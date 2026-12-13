@@ -16,6 +16,13 @@ the same Wi-Fi, a server), add `EXPO_PUBLIC_OBSERVA_ENDPOINT=http://…` to `.en
 
 In Expo Go the app's version is Expo Go's own; a dev build or a store build reports the app's.
 
+## In-app messages
+
+Sign in, then in the portal make a template with the channel **In-app** and **Send test** to `rn-user-1`. Back in the
+app, tap **Refresh messages** (or put the app in the background and open it again): the pop-up shows, and an inbox
+message is listed under **Inbox** with read, unread and delete. The emulator reaches the shown and click links (they
+point at `localhost:8090`) after `adb reverse tcp:8090 tcp:8090`.
+
 ## Notifications
 
 **Without Firebase (Expo Go is fine).** Sign in, then tap **Register a test push token**. Observa has no Firebase

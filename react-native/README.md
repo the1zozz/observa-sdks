@@ -201,6 +201,76 @@ the daily check found it). The daily check is a setting on the Firebase or Apple
 day, each phone not seen for a day gets a silent notification with nothing to show (`data.observa` is `"check"`). Your
 app needs no code for it; if it handles data messages itself, ignore those. `notificationOpened` returns `null` for them.
 
+## In-app messages and the inbox
+
+Campaigns and journeys can send an **in-app message**: in the portal, make a template with the channel **In-app**,
+then send it like any other. Observa keeps it for the person, and the SDK shows it in your app:
+
+- **As a pop-up, once:** a card in the middle of the screen, a card at the top or bottom, or the whole screen, in the
+  template's colours. Arabic messages read right to left. The person closes it with ×, the back button or a tap outside
+  a card; its button opens the template's link.
+- **In the inbox:** a template can also keep the message in the person's inbox, until it expires or they delete it.
+  Your app lists it however it likes (see below).
+
+Put `<ObservaMessages />` once at the root of the app, after your navigation container. Pop-ups are drawn there, and
+they wait until it is on screen, so none is counted as shown that nobody saw:
+
+```tsx
+import { ObservaMessages } from '@observa/react-native';
+
+export default function App() {
+  return (
+    <>
+      <NavigationContainer>{/* … */}</NavigationContainer>
+      <ObservaMessages />
+    </>
+  );
+}
+```
+
+The SDK asks Observa for the person's messages at start, when the app comes back to the front, soon after `identify`,
+and soon after one of your own events (a campaign may answer it), at most once every 30 seconds. Shown and clicked are
+reported to Observa by themselves and appear in the campaign's results.
+
+**Who gets them:** the messages of the person this phone belongs to. Before sign-in that is the anonymous visitor;
+after `identify`, the signed-in person, on every phone and browser where they signed in. After `reset()` the phone
+starts again with nobody's messages.
+
+**Not now, or your own navigation:**
+
+```ts
+observa.init({
+  key, endpoint, storage: AsyncStorage,
+  // Keep pop-ups for later on some screens (they show on the next fetch).
+  onInAppMessage: () => navigationRef.getCurrentRoute()?.name !== 'Checkout',
+  // Open the app's own links with your navigation; the SDK opens anything else with Linking.
+  onInAppClick: (message) => {
+    if (message.url?.startsWith('myapp://')) {
+      navigateTo(message.url);
+      return false;
+    }
+  },
+});
+```
+
+The button opens web pages and your app's own links (`myapp://…`), never `javascript:`, `data:` or `file:` addresses.
+`inAppMessages: false` turns pop-ups off and fetches nothing until you ask, for example to draw everything yourself.
+
+**An inbox screen:**
+
+```tsx
+import { useObservaInbox } from '@observa/react-native';
+
+function InboxScreen() {
+  const { messages, unread, markRead, markUnread, remove, refresh } = useObservaInbox();
+  // messages: newest first, { id, title, body, image, button, url, read, language, createdAt, … }
+}
+```
+
+Outside a component: `await observa.messages()`, `observa.onMessagesChange(listener)`, `observa.unreadMessages()`,
+`observa.markMessageRead(id)`, `observa.markMessageUnread(id)` and `observa.deleteMessage(id)` (gone from the inbox on
+every phone and browser). Show a message's words as text; with `language` `ar`, lay them out right to left.
+
 ## Your own servers
 
 When the app calls your own API, pass the visitor header, so your servers' events and errors land on the same person
@@ -233,6 +303,9 @@ The header goes only to the hosts you list, and it never carries the user id.
 | `visitorHosts` | none | Your API's hosts, for `visitorHeaders(url)` |
 | `enabled` | `true` | `false` records and sends nothing, e.g. in tests |
 | `debug` | `false` | Logs what the SDK does with `console.debug` |
+| `inAppMessages` | `true` | Fetch in-app messages and show pop-ups by themselves |
+| `onInAppMessage` | none | Before a pop-up: return `false` to keep it for later |
+| `onInAppClick` | none | When a pop-up's button is pressed: return `false` to open the link yourself |
 
 ## Check it works
 
@@ -263,6 +336,11 @@ The [example app](example) has a button for each call and shows the SDK's counte
 | `removePushToken()` | Stops Observa's notifications on this phone |
 | `notificationOpened(data)` | The app was opened from a notification: reports it, returns the link to open (or null) |
 | `reset()` | Sign-out: forget the person, start a new visitor |
+| `<ObservaMessages />` | Draws in-app pop-ups; once, at the root of the app |
+| `useObservaInbox()` | The inbox for a screen: `messages`, `unread`, `markRead`, `markUnread`, `remove`, `refresh` |
+| `messages()`, `unreadMessages()`, `onMessagesChange(listener)` | The inbox outside a component |
+| `refreshMessages()` | Asks Observa for the person's messages now |
+| `markMessageRead(id)`, `markMessageUnread(id)`, `deleteMessage(id)` | Changes an inbox message, for the person everywhere |
 | `visitorHeaders(url)`, `visitorHeader()` | The header for your own servers |
 | `flush()` | Sends what is queued now; never rejects |
 | `shutdown(timeoutMs?)` | Sends what it can, keeps the rest, stops |

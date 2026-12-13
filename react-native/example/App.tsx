@@ -4,7 +4,7 @@ import * as Notifications from 'expo-notifications';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { observa, type NotificationData, type ObservaStats } from '@observa/react-native';
+import { observa, ObservaMessages, useObservaInbox, type NotificationData, type ObservaStats } from '@observa/react-native';
 
 // Set the key in example/.env.local (see the README). Without an endpoint there, the app uses Observa on this computer:
 // the Android emulator reaches it at 10.0.2.2, the iOS simulator at localhost.
@@ -128,12 +128,15 @@ export default function App() {
         <Button id="flush" label="Send now" onPress={act('flushed', () => observa.flush())} />
         <Button id="reset" label="Sign out (reset)" onPress={act('reset', () => observa.reset())} />
 
+        <Inbox />
+
         <Text style={styles.stats} testID="stats">
           queued {stats.queued} · sent {stats.sent} · rejected {stats.rejected} · dropped {stats.dropped} · retried {stats.retried}
         </Text>
         <Text style={styles.subtitle} testID="last">{last ? `Last: ${last}` : ' '}</Text>
       </ScrollView>
       <StatusBar style="auto" />
+      <ObservaMessages />
     </SafeAreaView>
   );
 }
@@ -156,4 +159,36 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.7 },
   buttonText: { color: '#ffffff', fontSize: 15, fontWeight: '500', textAlign: 'center' },
   stats: { fontSize: 14, color: '#1b1b1f', marginTop: 10, fontVariant: ['tabular-nums'] },
+  inbox: { marginTop: 16, gap: 10 },
+  inboxTitle: { fontSize: 20, fontWeight: '600', color: '#1b1b1f' },
+  message: { backgroundColor: '#ffffff', borderRadius: 10, padding: 12, gap: 6, borderWidth: 1, borderColor: '#e4e4e7' },
+  unread: { borderColor: '#0f766e', backgroundColor: '#f0fdfa' },
+  messageTitle: { fontSize: 16, fontWeight: '600', color: '#1b1b1f' },
 });
+
+/** The person's in-app inbox: what campaigns kept for them, with read, unread and delete. */
+function Inbox() {
+  const { messages, unread, refresh, markRead, markUnread, remove } = useObservaInbox();
+  return (
+    <View style={styles.inbox}>
+      <Text style={styles.inboxTitle} testID="inbox-title">Inbox ({unread} unread)</Text>
+      <Button id="refresh-messages" label="Refresh messages" onPress={() => refresh()} />
+      {messages.length === 0 ? <Text style={styles.subtitle}>Empty.</Text> : null}
+      {messages.map((m) => {
+        const rtl = m.language === 'ar';
+        const align = { textAlign: rtl ? 'right' : 'left', writingDirection: rtl ? 'rtl' : 'ltr' } as const;
+        return (
+          <View key={m.id} style={[styles.message, !m.read && styles.unread]} testID={`message-${m.id}`}>
+            {m.title ? <Text style={[styles.messageTitle, align]}>{m.title}</Text> : null}
+            <Text style={align}>{m.body}</Text>
+            <View style={styles.row}>
+              <Button id={`toggle-${m.id}`} label={m.read ? 'Mark unread' : 'Mark read'}
+                onPress={() => (m.read ? markUnread(m.id) : markRead(m.id))} />
+              <Button id={`delete-${m.id}`} label="Delete" onPress={() => remove(m.id)} />
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}

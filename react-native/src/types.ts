@@ -75,6 +75,19 @@ export interface ObservaConfig {
   enabled?: boolean;
   /** Logs what the SDK does with `console.debug`. Default off. */
   debug?: boolean;
+  /**
+   * In-app messages: fetch the person's messages from Observa and show pop-ups by themselves, inside
+   * `<ObservaMessages />`. Default true. With false nothing is fetched until the app calls `messages()` or
+   * `refreshMessages()`, and no pop-up is shown.
+   */
+  inAppMessages?: boolean;
+  /** Before a pop-up is shown: return false to keep it for later (e.g. not during checkout). */
+  onInAppMessage?: (message: InAppMessage) => boolean | void;
+  /**
+   * When a pop-up's button is pressed: return false to open the link yourself (e.g. with your app's navigation). By
+   * default the SDK opens it with `Linking`: a web page or one of the app's own links.
+   */
+  onInAppClick?: (message: InAppMessage) => boolean | void;
   /** For tests: how events leave. */
   transport?: Transport;
   /** For tests: the clock. */
@@ -176,4 +189,35 @@ export interface Environment {
   /** Calls `handler` for promise rejections nobody handled; in development they still show on screen. */
   onUnhandledRejection(handler: (reason: unknown) => void): () => void;
   transport(timeoutMs: number): Transport;
+  /** Opens a link the way the phone does (`Linking.openURL`). */
+  openUrl?(url: string): void;
+}
+
+/**
+ * An in-app message from a campaign or journey, for this person: shown once as a pop-up (`popup` while not yet
+ * shown), kept in the inbox (`inbox`) until it expires or is deleted, or both. `language` is the one it was written in
+ * for the person (`ar` reads right to left).
+ */
+export interface InAppMessage {
+  id: string;
+  language: string;
+  title?: string;
+  body: string;
+  /** A picture's address. */
+  image?: string;
+  /** The button's words, and where it goes; without a button the person closes the message. */
+  button?: string;
+  url?: string;
+  display: {
+    layout: 'modal' | 'top' | 'bottom' | 'full';
+    background: string;
+    text: string;
+    accent: string;
+    radius: number;
+  };
+  popup: boolean;
+  inbox: boolean;
+  read: boolean;
+  createdAt: string;
+  expiresAt: string;
 }
