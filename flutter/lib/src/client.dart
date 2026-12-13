@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 
+import 'messages.dart';
 import 'types.dart';
 
 const sdkVersion = '0.1.0';
@@ -32,6 +33,12 @@ const _maxMessage = 1000;
 const _maxStack = 16 * 1024;
 const _maxTagLength = 100;
 
+/// Events the SDK records by itself: a campaign doesn't answer them, so they don't prompt a look for messages.
+const _automatic = {'screen.viewed', 'app.opened', 'app.backgrounded', 'app.installed', 'app.updated'};
+
+/// How long after sign-in or one of the app's events the SDK looks for messages a campaign may have sent.
+const _messageDelay = Duration(seconds: 4);
+
 class Keys {
   static const anonymousId = 'observa.aid';
   static const userId = 'observa.uid';
@@ -39,7 +46,8 @@ class Keys {
   static const queue = 'observa.queue';
   static const app = 'observa.app';
   static const push = 'observa.push';
-  static const all = [anonymousId, userId, session, queue, app, push];
+  static const shown = shownKey;
+  static const all = [anonymousId, userId, session, queue, app, push, shown];
 }
 
 class _Entry {
@@ -100,6 +108,7 @@ class ObservaClient {
   final List<DateTime> _errorTimes = [];
   final List<String> _reportedOpens = [];
   bool _reportingError = false;
+  MessageCenter? _center;
 
   ObservaConfig? get config => _config;
 
@@ -134,8 +143,21 @@ class ObservaClient {
         if (input.appBuild != null && input.appBuild!.isNotEmpty) 'build': input.appBuild!,
       };
       _service = input.service ?? _app['id'];
-      _transport = _env.transport(input.requestTimeout);
+      final transport = _transport = _env.transport(input.requestTimeout);
       _storage = _env.storage();
+      _center = MessageCenter(
+        context: _messageContext,
+        read: (key) => _cache[key],
+        write: _write,
+        fetch: _env.fetch(input.requestTimeout),
+        post: transport,
+        open: _env.openUrl,
+        now: _env.now,
+        popups: input.inAppMessages,
+        onMessage: input.onInAppMessage,
+        onClick: input.onInAppClick,
+        log: _log,
+      );
       _startedAt = _env.now();
       if (_storage == null) {
         _warnOnce('storage', 'no storage: every launch is a new visitor, and events not yet sent are lost when the '
@@ -183,6 +205,7 @@ class ObservaClient {
       _timer = Timer.periodic(_config!.flushInterval, (_) => flush());
       unawaited(flush());
       unawaited(_syncPush());
+      if (_config!.inAppMessages && _appState != AppState.background) _center?.soon(const Duration(seconds: 1));
     } catch (e) {
       _ready = true;
       _log('start failed: $e');
@@ -259,6 +282,7 @@ class ObservaClient {
         _write(Keys.userId, userId);
         _enqueue(r'$identify', traits, null, at);
         unawaited(_syncPush());
+        if (_config!.inAppMessages) _center?.soon(_messageDelay);
       });
 
   void setProfile(Map<String, Object?> properties) => _call('setProfile', (at) {
@@ -295,6 +319,7 @@ class ObservaClient {
         _erase(Keys.userId);
         _erase(Keys.anonymousId);
         _erase(Keys.session);
+        _center?.clear();
         unawaited(_syncPush());
       });
 
@@ -304,6 +329,67 @@ class ObservaClient {
       final campaign = campaignOf(link);
       if (campaign != null) _linkCampaign = campaign;
     });
+  }
+
+  // ---- in-app messages ----
+
+  /// The person's inbox on this phone, newest first, fetched now. Empty when Observa can't be reached.
+  Future<List<InAppMessage>> messages() async {
+    try {
+      await whenReady();
+      await _center?.refresh();
+      return _center?.inbox() ?? const [];
+    } catch (e) {
+      _log('messages failed: $e');
+      return const [];
+    }
+  }
+
+  /// How many inbox messages are unread, as last fetched.
+  int unreadMessages() => _center?.unread() ?? 0;
+
+  /// Called with the inbox whenever it changes (fetched, read, deleted). Returns how to stop.
+  void Function() onMessagesChange(void Function(List<InAppMessage> messages) listener) {
+    try {
+      return _center?.onChange(listener) ?? () {};
+    } catch (e) {
+      _log('onMessagesChange failed: $e');
+      return () {};
+    }
+  }
+
+  /// Asks Observa for the person's messages now, and shows a pop-up that is waiting.
+  Future<void> refreshMessages() async {
+    try {
+      await whenReady();
+      await _center?.refresh();
+    } catch (e) {
+      _log('refreshMessages failed: $e');
+    }
+  }
+
+  Future<void> markMessage(String id, String action) async {
+    try {
+      await _center?.mark(id, action);
+    } catch (e) {
+      _log('marking a message failed: $e');
+    }
+  }
+
+  /// For `ObservaMessages`: told the pop-up to draw, or null. Returns how to stop.
+  void Function() watchPopup(void Function(Popup? popup) viewer) {
+    try {
+      return _center?.watchPopup(viewer) ?? () {};
+    } catch (e) {
+      _log('watchPopup failed: $e');
+      return () {};
+    }
+  }
+
+  /// Who asks for messages: only once the saved state is read, so the anonymous id is this phone's own.
+  MessageContext? _messageContext() {
+    if (_config?.enabled != true || !_ready || _closed) return null;
+    return MessageContext(_endpoint, _config!.key, _anonymousId());
   }
 
   // ---- push ----
@@ -501,6 +587,7 @@ class ObservaClient {
     }
     try {
       _closed = true;
+      _center?.stop();
       _timer?.cancel();
       _retryTimer?.cancel();
       for (final undo in _teardown) {
@@ -528,6 +615,7 @@ class ObservaClient {
       if (lifecycle) _enqueue('app.opened', {'fromBackground': true}, null, at);
       unawaited(flush());
       unawaited(_syncPush());
+      if (_config?.inAppMessages == true) _center?.soon();
     } else if (state == AppState.background && was != AppState.background) {
       if (lifecycle) _enqueue('app.backgrounded', {}, null, at);
       // The phone may stop the app at any moment now: keep the queue, then try to send it.
@@ -682,6 +770,7 @@ class ObservaClient {
         _attempt = 0;
         _retryAt = DateTime.fromMillisecondsSinceEpoch(0);
         _splitTo = 0;
+        if (config.inAppMessages && batch.any((e) => _answerable(e.event['type']))) _center?.soon(_messageDelay);
         return true;
       }
       if (isRetryable(status)) {
@@ -905,6 +994,9 @@ class ObservaClient {
     if (_config?.debug == true) _env.log(message);
   }
 }
+
+/// One of the app's own events, which a campaign may answer with a message.
+bool _answerable(Object? type) => type is String && !type.startsWith(r'$') && !_automatic.contains(type);
 
 bool isRetryable(int status) => status == 0 || status == 408 || status == 429 || status >= 500;
 

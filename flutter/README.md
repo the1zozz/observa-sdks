@@ -2,10 +2,10 @@
 
 The Flutter SDK sends what people do in your Android and iOS app to Observa: app opens, screens, errors and your own
 business events, on the same timeline per person as your website and your servers. It also gives Observa the phone's
-push token, so campaigns and journeys can send it notifications.
+push token, so campaigns and journeys can send it notifications, and shows their in-app messages and inbox.
 
 It is plain Dart with no native code of its own (Flutter 3.10 or later), so it works in any Flutter app on Android and
-iOS. It depends only on `shared_preferences` and `crypto`.
+iOS. It depends only on `shared_preferences`, `url_launcher` (to open a message's link) and `crypto`.
 
 **Contents:**
 [1. Get a key](#1-get-a-key) ·
@@ -16,6 +16,7 @@ iOS. It depends only on `shared_preferences` and `crypto`.
 [Offline and app kills](#offline-and-app-kills) ·
 [Errors](#errors) ·
 [Push notifications](#push-notifications) ·
+[In-app messages and the inbox](#in-app-messages-and-the-inbox) ·
 [Your own servers](#your-own-servers) ·
 [Configuration](#configuration) ·
 [Check it works](#check-it-works) ·
@@ -182,6 +183,89 @@ The token goes with whoever is signed in: after `identify` the person's notifica
 `reset` (sign-out) they stop. `removePushToken()` stops them when the person turns notifications off in your app. A
 token Observa could not take (offline) is sent again by itself at the next launch or return to the app.
 
+## In-app messages and the inbox
+
+Campaigns and journeys can send an **in-app message**: in the portal, make a template with the channel **In-app**,
+then send it like any other. Observa keeps it for the person, and the SDK shows it in your app:
+
+- **As a pop-up, once:** a card in the middle of the screen, a card at the top or bottom, or the whole screen, in the
+  template's colours. Arabic messages read right to left. The person closes it with ×, the back button or a tap outside
+  a card; its button opens the template's link.
+- **In the inbox:** a template can also keep the message in the person's inbox, until it expires or they delete it.
+  Your app lists it however it likes (see below).
+
+Put `ObservaMessages` once around the app, with `builder`. A pop-up opens as a dialog on your app's navigator, and
+pop-ups wait until it is on screen, so none is counted as shown that nobody saw:
+
+```dart
+MaterialApp(
+  builder: (context, child) => ObservaMessages(child: child!),
+  // …
+)
+```
+
+It uses only Flutter's widgets library, so it works the same in a `CupertinoApp`, a `WidgetsApp` or with
+`MaterialApp.router`.
+
+The SDK asks Observa for the person's messages at start, when the app comes back to the front, soon after `identify`,
+and soon after one of your own events (a campaign may answer it), at most once every 30 seconds. Shown and clicked are
+reported to Observa by themselves and appear in the campaign's results.
+
+**Who gets them:** the messages of the person this phone belongs to. Before sign-in that is the anonymous visitor;
+after `identify`, the signed-in person, on every phone and browser where they signed in. After `reset()` the phone
+starts again with nobody's messages.
+
+**Not now, or your own navigation:**
+
+```dart
+Observa.init(ObservaConfig(
+  key: 'pk_live_…',
+  endpoint: 'https://observa.example.com',
+  // Keep pop-ups for later on some screens (they show on the next fetch).
+  onInAppMessage: (message) => currentRoute != 'Checkout',
+  // Open the app's own links with your navigation; the SDK opens anything else with url_launcher.
+  onInAppClick: (message) {
+    if (message.url?.startsWith('myapp://') ?? false) {
+      navigateTo(message.url!);
+      return false;
+    }
+    return true;
+  },
+));
+```
+
+The button opens web pages and your app's own links (`myapp://…`), never `javascript:`, `data:` or `file:` addresses.
+`inAppMessages: false` turns pop-ups off and fetches nothing until you ask, for example to draw everything yourself.
+
+**An inbox screen:**
+
+```dart
+class _InboxState extends State<Inbox> {
+  List<InAppMessage> messages = [];
+  late final void Function() stop;
+
+  @override
+  void initState() {
+    super.initState();
+    stop = Observa.onMessagesChange((list) => setState(() => messages = list));
+    Observa.messages().then((list) {
+      if (mounted) setState(() => messages = list);
+    });
+  }
+
+  @override
+  void dispose() {
+    stop();
+    super.dispose();
+  }
+  // messages: newest first, each with id, title, body, image, button, url, read, language, createdAt, …
+}
+```
+
+`Observa.unreadMessages()`, `Observa.markMessageRead(id)`, `Observa.markMessageUnread(id)` and
+`Observa.deleteMessage(id)` (gone from the inbox on every phone and browser). Show a message's words as text; with
+`language` `ar`, lay them out right to left (`Directionality`).
+
 ## Your own servers
 
 When the app calls your own API, pass the visitor header, so your servers' events and errors land on the same person
@@ -214,6 +298,9 @@ The header goes only to the hosts you list (`*.example.com` matches every subdom
 | `visitorHosts` | none | Your API's hosts, for `visitorHeaders(url)` |
 | `enabled` | `true` | `false` records and sends nothing, e.g. in tests |
 | `debug` | `false` | Prints what the SDK does, prefixed `[observa]` |
+| `inAppMessages` | `true` | Shows in-app pop-ups by themselves (with `ObservaMessages`) |
+| `onInAppMessage` | none | Before a pop-up: false keeps it for later |
+| `onInAppClick` | none | When its button is pressed: false and the app opens the link itself |
 
 ## Check it works
 
@@ -248,10 +335,15 @@ All static on `Observa`:
 | `removePushToken()` | Stops Observa's notifications on this phone |
 | `notificationOpened(data)` | Reports the open of Observa's notification, returns its link (or null) |
 | `isSilent(data)` | True for a message only Observa needs: show nothing |
+| `messages()` | The inbox, newest first, fetched now |
+| `unreadMessages()` | How many inbox messages are unread |
+| `onMessagesChange(listener)` | Called when the inbox changes; returns how to stop |
+| `refreshMessages()` | Asks Observa for messages now, and shows a waiting pop-up |
+| `markMessageRead(id)`, `markMessageUnread(id)`, `deleteMessage(id)` | Changes a message in the inbox |
 | `reset()` | Sign-out: forget the person, start a new visitor |
 | `visitorHeaders(url)`, `visitorHeader()` | The header for your own servers |
 | `flush()` | Sends what is queued now |
 | `stats()` | Queued, sent, rejected, dropped, retried |
 | `shutdown([timeout])` | Sends what it can and stops; apps rarely need it |
 
-And `ObservaNavigatorObserver` for screens.
+And `ObservaNavigatorObserver` for screens, `ObservaMessages` for in-app pop-ups.
