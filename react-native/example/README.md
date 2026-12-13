@@ -24,8 +24,8 @@ connection, so the notifications it sends this person land in the portal's **Eng
 **Real notifications on the emulator or a phone.** Expo Go can't receive push, so this needs a development build, and
 a Firebase project of your own:
 
-1. In the [Firebase console](https://console.firebase.google.com), create a project. Add an Android app to it with the
-   package name `com.integralways.observa.example`, download its `google-services.json` and put it in this folder (git
+1. In the [Firebase console](https://console.firebase.google.com), create a project. Add an Android app to it (package name
+   `com.integralways.observa.example`, or your own: the app takes the one in the file), download its `google-services.json` and put it in this folder (git
    ignores it).
 2. In the same project: **Project settings → Service accounts → Generate new private key**. In the Observa portal, add a
    connection: **Engage → Providers → New → Firebase Cloud Messaging**, and paste that whole file.
