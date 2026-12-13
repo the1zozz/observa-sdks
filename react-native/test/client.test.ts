@@ -15,8 +15,16 @@ class FakeTransport implements Transport {
   hold = false;
   private waiting: Array<() => void> = [];
 
+  /** Requests that are not event batches (push tokens, notification opens), answered from `otherStatuses` (default 204). */
+  others: TransportRequest[] = [];
+  otherStatuses: number[] = [];
+
   async send(request: TransportRequest): Promise<TransportResponse> {
     if (this.throws) throw new Error('network exploded');
+    if (!request.url.endsWith('/ingest/v1/client/events')) {
+      this.others.push(request);
+      return { status: this.otherStatuses.shift() ?? 204 };
+    }
     this.requests.push(request);
     if (this.hold) await new Promise<void>((resolve) => this.waiting.push(resolve));
     const count = JSON.parse(request.body).events.length;
@@ -638,3 +646,102 @@ describe('visitor header (contract §9)', () => {
     expect(client.visitorHeaders('not a url')).toEqual({});
   });
 });
+
+describe('push notifications', () => {
+  const pushBody = (r: { body: string }) => JSON.parse(r.body) as Record<string, any>;
+
+  it('gives Observa the phone\'s token with who it is for, which phone and the app version', async () => {
+    const { client, transport } = await launch({ trackAppLifecycle: false });
+
+    expect(await client.setPushToken(' fcm-token-1 ')).toBe(true);
+
+    expect(transport.others).toHaveLength(1);
+    expect(transport.others[0].url).toBe('http://observa.test/ingest/v1/client/push');
+    const body = pushBody(transport.others[0]);
+    expect(body).toMatchObject({ key: 'pk_test', action: 'subscribe' });
+    expect(body.anonymousId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(body.userId).toBeUndefined();
+    expect(body.device).toEqual({ provider: 'fcm', token: 'fcm-token-1', name: 'Pixel 8 · Android 15', appVersion: '2.4.0' });
+    expect(transport.requests).toHaveLength(0);
+  });
+
+  it('sends the token again only when something changed: a new token, a sign-in, a sign-out', async () => {
+    const { client, transport } = await launch({ trackAppLifecycle: false });
+    await client.setPushToken('t1');
+    await client.setPushToken('t1');
+    expect(transport.others).toHaveLength(1);
+
+    client.identify('42');
+    await settle();
+    expect(transport.others).toHaveLength(2);
+    expect(pushBody(transport.others[1]).userId).toBe('42');
+
+    const before = pushBody(transport.others[1]).anonymousId;
+    client.reset();
+    await settle();
+    expect(transport.others).toHaveLength(3);
+    const afterReset = pushBody(transport.others[2]);
+    expect(afterReset.userId).toBeUndefined();
+    expect(afterReset.anonymousId).not.toBe(before);
+
+    await client.setPushToken('t2', { provider: 'apns' });
+    expect(pushBody(transport.others[3]).device).toMatchObject({ provider: 'apns', token: 't2' });
+  });
+
+  it('keeps a token Observa could not take and sends it at the next launch', async () => {
+    const storage = new FakeStorage();
+    const transport = new FakeTransport();
+    transport.otherStatuses.push(0);
+    const first = await launch({ trackAppLifecycle: false, transport }, { storage });
+    expect(await first.client.setPushToken('offline-token')).toBe(false);
+    await first.client.shutdown();
+    await settle();
+
+    const second = await launch({ trackAppLifecycle: false }, { storage });
+    await settle();
+    expect(second.transport.others.map((r) => pushBody(r).device.token)).toEqual(['offline-token']);
+  });
+
+  it('forgets the token on request and tells Observa', async () => {
+    const { client, transport, storage } = await launch({ trackAppLifecycle: false });
+    await client.setPushToken('t1');
+    expect(await client.removePushToken()).toBe(true);
+    await settle();
+
+    expect(pushBody(transport.others[1])).toMatchObject({ action: 'unsubscribe', device: { provider: 'fcm', token: 't1' } });
+    expect(storage.data.has('observa.push')).toBe(false);
+    expect(await client.removePushToken()).toBe(false);
+  });
+
+  it('never throws, and refuses what is not a token', async () => {
+    const { client, transport } = await launch({ trackAppLifecycle: false });
+    expect(await client.setPushToken('')).toBe(false);
+    expect(await client.setPushToken('t', { provider: 'huawei' as never })).toBe(false);
+    transport.throws = true;
+    expect(await client.setPushToken('t3')).toBe(false);
+    expect(client.notificationOpened({ observa: '1', link: 'shop://x', click: 'https://edge.test/e/c/t?u=x&s=y' })).toBe('shop://x');
+    expect(transport.others).toHaveLength(0);
+  });
+
+  it('reports the open of one of Observa\'s notifications, keeps its campaign, and returns the link to open', async () => {
+    const { client, transport } = await launch({ trackAppLifecycle: false });
+
+    const link = client.notificationOpened({
+      observa: '1', messageId: 'm-1', link: 'shopapp://cart?utm_source=observa&utm_campaign=cart-reminder',
+      click: 'https://edge.test/e/c/tok?u=shopapp%3A%2F%2Fcart&s=sig',
+    });
+    await settle();
+
+    expect(link).toBe('shopapp://cart?utm_source=observa&utm_campaign=cart-reminder');
+    expect(transport.others).toEqual([{ url: 'https://edge.test/e/c/tok?u=shopapp%3A%2F%2Fcart&s=sig', body: '' }]);
+    client.track('cart.viewed');
+    await client.flush();
+    expect(transport.events().at(-1)!.context?.['campaign']).toMatchObject({ source: 'observa', name: 'cart-reminder' });
+
+    expect(client.notificationOpened({ title: 'from another service' })).toBeNull();
+    expect(client.notificationOpened({ observa: '1', click: 'javascript:alert(1)' })).toBeNull();
+    expect(client.notificationOpened(undefined)).toBeNull();
+    expect(transport.others).toHaveLength(1);
+  });
+});
+

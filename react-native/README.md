@@ -15,6 +15,7 @@ builds and bare React Native apps (React Native 0.72 or later).
 [What it records by itself](#what-it-records-by-itself) ·
 [Offline and app kills](#offline-and-app-kills) ·
 [Errors](#errors) ·
+[Push notifications](#push-notifications) ·
 [Your own servers](#your-own-servers) ·
 [Configuration](#configuration) ·
 [Check it works](#check-it-works) ·
@@ -147,6 +148,53 @@ cannot flood the queue.
 
 Not captured yet: native crashes (Java, Kotlin, Objective-C, Swift).
 
+## Push notifications
+
+Observa sends campaign and journey notifications to the phone through your own Firebase project, or to iPhones
+through Apple directly. The SDK has no native code, so your app gets the token from its push library and hands it
+over; Observa keeps it on the person's profile, encrypted, and records push consent.
+
+1. In the portal, **Engage → Connections → New connection → Push**:
+   - **Firebase**: paste the service account key file from Firebase (Project settings → Service accounts → Generate
+     new private key). One connection reaches Android and, once your Apple key is uploaded to Firebase, iOS.
+   - **Apple (APNs)**, for iOS without Firebase: paste your `.p8` key (Apple Developer account → Keys, with Apple Push
+     Notifications service), its key ID, your team ID and the app's bundle ID. Choose **Sandbox** for development
+     builds; App Store and TestFlight builds use **Production**.
+
+   Without a connection, a development Observa puts the notifications in **Engage → Test inbox** instead of sending
+   them.
+2. After the person allowed notifications, and at every launch (tokens change now and then):
+
+```ts
+import messaging from '@react-native-firebase/messaging';
+
+const token = await messaging().getToken();
+await observa.setPushToken(token);                       // Firebase token: provider 'fcm', the default
+messaging().onTokenRefresh((t) => observa.setPushToken(t));
+```
+
+   With `expo-notifications` instead: `getDevicePushTokenAsync()` gives a Firebase token on Android
+   (`setPushToken(token.data)`) and an Apple token on iOS (`setPushToken(token.data, { provider: 'apns' })`, for
+   Observa's Apple connection). On iOS, a tapped notification's data is under `notification.request.trigger.payload`.
+
+3. When the app is opened from a notification, pass its data. For one of Observa's, it reports the open (the
+   notification's click in the campaign's results), keeps its campaign tags for the visit, and gives you the link to
+   open; for anyone else's it returns `null`:
+
+```ts
+messaging().onNotificationOpenedApp((message) => {
+  const link = observa.notificationOpened(message.data);
+  if (link) Linking.openURL(link);
+});
+const initial = await messaging().getInitialNotification();   // the app was closed
+if (initial) { const link = observa.notificationOpened(initial.data); /* … */ }
+```
+
+The token goes with whoever is signed in: after `identify` the person's notifications come to this phone, and after
+`reset` (sign-out) they stop. `removePushToken()` stops them when the person turns notifications off in your app. A
+token Observa could not take (offline) is sent again by itself at the next launch or return to the app. A token
+Firebase says is gone (the app was removed) is forgotten by Observa.
+
 ## Your own servers
 
 When the app calls your own API, pass the visitor header, so your servers' events and errors land on the same person
@@ -205,6 +253,9 @@ The [example app](example) has a button for each call and shows the SDK's counte
 | `setProfile(properties)`, `unsetProfile(names)` | Changes profile properties |
 | `consent(channels, { text, form, topic })` | Records a consent decision with its evidence |
 | `captureError(error, { handled?, properties? })` | Reports an error |
+| `setPushToken(token, { provider? })` | This phone's push token, for notifications; resolves true when Observa has it |
+| `removePushToken()` | Stops Observa's notifications on this phone |
+| `notificationOpened(data)` | The app was opened from a notification: reports it, returns the link to open (or null) |
 | `reset()` | Sign-out: forget the person, start a new visitor |
 | `visitorHeaders(url)`, `visitorHeader()` | The header for your own servers |
 | `flush()` | Sends what is queued now; never rejects |
@@ -212,4 +263,5 @@ The [example app](example) has a button for each call and shows the SDK's counte
 | `stats()` | `queued`, `sent`, `rejected`, `dropped`, `retried` |
 | `whenReady()` | Resolves when the saved state is read |
 
-No call ever throws into the app or waits on the network, except `flush` and `shutdown`, which you can await.
+No call ever throws into the app or waits on the network, except `flush`, `shutdown`, `setPushToken` and
+`removePushToken`, which you can await and which never reject.

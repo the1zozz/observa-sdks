@@ -1,9 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Application from 'expo-application';
+import * as Notifications from 'expo-notifications';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { observa, type ObservaStats } from '@observa/react-native';
+import { observa, type NotificationData, type ObservaStats } from '@observa/react-native';
 
 // Set the key in example/.env.local (see the README). Without an endpoint there, the app uses Observa on this computer:
 // the Android emulator reaches it at 10.0.2.2, the iOS simulator at localhost.
@@ -19,6 +20,44 @@ observa.init({
   debug: true,
 });
 
+// Show a notification even while the app is open (by default the system only shows it when the app is in the background).
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
+});
+
+/** Asks to show notifications, gets this phone's Firebase token and gives it to Observa. Needs a development build. */
+async function turnOnNotifications(): Promise<string> {
+  if (Platform.OS === 'android') {
+    await Notifications.setNotificationChannelAsync('default', { name: 'Notifications', importance: Notifications.AndroidImportance.HIGH });
+  }
+  const { granted } = await Notifications.requestPermissionsAsync();
+  if (!granted) return 'notifications not allowed';
+  try {
+    // Android gives a Firebase token; iOS gives Apple's own, for Observa's Apple (APNs) connection.
+    const { data: token } = await Notifications.getDevicePushTokenAsync();
+    const provider = Platform.OS === 'ios' ? 'apns' : 'fcm';
+    return (await observa.setPushToken(String(token), { provider })) ? 'notifications on' : 'push token not registered';
+  } catch (e) {
+    // Expo Go, or a build without google-services.json (see the README).
+    return `no push token: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
+/** The data Observa put on a notification the person tapped. */
+function dataOf(response: Notifications.NotificationResponse): NotificationData {
+  const request = response.notification.request;
+  // Android puts a tapped background notification's data on the Firebase message, iOS on Apple's payload; not always
+  // on the content.
+  const trigger = request.trigger as { remoteMessage?: { data?: NotificationData }; payload?: NotificationData } | null;
+  const data: NotificationData = { ...(trigger?.payload ?? {}), ...(trigger?.remoteMessage?.data ?? {}), ...(request.content.data ?? {}) };
+  delete data['aps'];
+  // Only for this example: Observa on this computer writes its open link with localhost, which the emulator reaches at 10.0.2.2.
+  if (Platform.OS === 'android' && typeof data['click'] === 'string' && !process.env.EXPO_PUBLIC_OBSERVA_ENDPOINT) {
+    data['click'] = data['click'].replace(/^http:\/\/localhost:8090/, LOCAL_OBSERVA);
+  }
+  return data;
+}
+
 const SCREENS = ['Home', 'Settings'] as const;
 type Screen = (typeof SCREENS)[number];
 
@@ -28,6 +67,17 @@ export default function App() {
   const [last, setLast] = useState('');
 
   useEffect(() => observa.screen(screen), [screen]);
+  // A tapped notification: tell Observa (it counts the open), then go where it links. The app was either running, or
+  // started by the tap, which getLastNotificationResponseAsync gives once.
+  useEffect(() => {
+    const opened = (response: Notifications.NotificationResponse) => {
+      const link = observa.notificationOpened(dataOf(response));
+      setLast(`notification opened${link ? ` → ${link}` : ''}`);
+    };
+    void Notifications.getLastNotificationResponseAsync().then((response) => response && opened(response));
+    const subscription = Notifications.addNotificationResponseReceivedListener(opened);
+    return () => subscription.remove();
+  }, []);
   useEffect(() => {
     const timer = setInterval(() => setStats(observa.stats()), 500);
     return () => clearInterval(timer);
@@ -68,6 +118,13 @@ export default function App() {
         <Button id="reject" label="Reject a promise (unhandled)" onPress={() => {
           void Promise.reject(new TypeError('Example unhandled rejection'));
         }} />
+        <Button id="notify" label="Turn on notifications" onPress={async () => setLast(await turnOnNotifications())} />
+        <Button id="push" label="Register a test push token" onPress={async () => {
+          // A stand-in token: with no Firebase connection, Observa's notifications for it land in Engage → Test inbox.
+          const ok = await observa.setPushToken(`test-token-${Platform.OS}`);
+          setLast(ok ? 'push token registered' : 'push token not registered');
+        }} />
+        <Button id="unpush" label="Stop notifications" onPress={act('push token removed', () => { void observa.removePushToken(); })} />
         <Button id="flush" label="Send now" onPress={act('flushed', () => observa.flush())} />
         <Button id="reset" label="Sign out (reset)" onPress={act('reset', () => observa.reset())} />
 

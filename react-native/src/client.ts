@@ -1,6 +1,7 @@
 import type {
   AppInfo, AppStateName, Campaign, ConsentChannels, ConsentOptions, Environment, ErrorOptions, KeyValueStorage,
-  NavigationRefLike, ObservaConfig, ObservaStats, Properties, TrackedEvent, TrackOptions, Transport, TransportResponse,
+  NavigationRefLike, NotificationData, ObservaConfig, ObservaStats, Properties, PushProvider, PushTokenOptions, TrackedEvent,
+  TrackOptions, Transport, TransportResponse,
 } from './types';
 
 export const SDK_VERSION = '0.1.0';
@@ -26,7 +27,18 @@ const MAX_MESSAGE = 1_000;
 const MAX_STACK = 16 * 1024;
 const KEYS = {
   anonymousId: 'observa.aid', userId: 'observa.uid', session: 'observa.session', queue: 'observa.queue', app: 'observa.app',
+  push: 'observa.push',
 } as const;
+
+/** Where a phone's push token goes: straight to the person's profile, not as an event (it is a contact detail). */
+const PUSH_PATH = '/ingest/v1/client/push';
+
+/** The phone's push token as last given, and for whom Observa has it (`u:<userId>` or `a:<anonymousId>`), if anyone. */
+interface PushRegistration {
+  token: string;
+  provider: PushProvider;
+  sentFor?: string;
+}
 const UTM: Record<string, keyof Campaign> = {
   utm_source: 'source', utm_medium: 'medium', utm_campaign: 'name', utm_term: 'term', utm_content: 'content',
 };
@@ -214,6 +226,7 @@ export class ObservaClient {
       if (!userId) throw new Error('userId is required');
       this.write(KEYS.userId, String(userId));
       this.enqueue('$identify', traits, undefined, at);
+      void this.syncPush();
     });
   }
 
@@ -256,13 +269,90 @@ export class ObservaClient {
     this.call('captureError', (at) => this.recordError(error, options.handled ?? true, false, options.properties, at));
   }
 
-  /** Forgets the user and starts a new anonymous visitor and visit, e.g. on sign-out. */
+  /**
+   * Forgets the user and starts a new anonymous visitor and visit, e.g. on sign-out. The phone's notifications move to
+   * the new visitor, so the person who signed out no longer gets them here.
+   */
   reset(): void {
     this.call('reset', () => {
       this.erase(KEYS.userId);
       this.erase(KEYS.anonymousId);
       this.erase(KEYS.session);
+      void this.syncPush();
     });
+  }
+
+  // ---- push ----
+
+  /**
+   * Tells Observa this phone's push token, so campaigns and journeys can send it notifications; call it at every
+   * launch with the token your push library gives (it changes now and then) and once the person allowed
+   * notifications. Observa keeps it on the person's profile, encrypted, and records push consent. Resolves true when
+   * Observa has it; when it can't be reached, it is sent again later by itself.
+   */
+  async setPushToken(token: string, options: PushTokenOptions = {}): Promise<boolean> {
+    try {
+      if (!this.settings?.enabled) return false;
+      const value = typeof token === 'string' ? token.trim() : '';
+      if (!value) throw new Error('setPushToken needs the token from your push library');
+      const provider: PushProvider = options.provider ?? 'fcm';
+      if (provider !== 'fcm' && provider !== 'apns') throw new Error('provider is fcm or apns');
+      await this.whenReady();
+      const saved = this.pushRegistration();
+      if (!saved || saved.token !== value || saved.provider !== provider) {
+        this.write(KEYS.push, JSON.stringify({ token: value, provider } satisfies PushRegistration));
+      }
+      return await this.syncPush();
+    } catch (e) {
+      this.log('setPushToken failed', e);
+      return false;
+    }
+  }
+
+  /**
+   * Stops Observa's notifications on this phone, e.g. when the person turns them off in the app's settings. Resolves
+   * true when Observa had the token and forgot it.
+   */
+  async removePushToken(): Promise<boolean> {
+    try {
+      await this.whenReady();
+      const saved = this.pushRegistration();
+      if (!saved || !this.settings?.enabled) return false;
+      this.erase(KEYS.push);
+      return await this.sendPush('unsubscribe', saved);
+    } catch (e) {
+      this.log('removePushToken failed', e);
+      return false;
+    }
+  }
+
+  /**
+   * Call it when the app was opened from a notification, with the notification's data. For one of Observa's, it
+   * reports the open (which counts as the notification's click in the campaign's results), keeps the link's campaign
+   * tags for the visit, and returns the link to open in the app; for any other notification it returns null and does
+   * nothing.
+   */
+  notificationOpened(data: NotificationData | null | undefined): string | null {
+    try {
+      if (!data || String(data['observa'] ?? '') !== '1') return null;
+      const link = typeof data['link'] === 'string' && data['link'] ? data['link'] : null;
+      const click = typeof data['click'] === 'string' ? data['click'] : '';
+      if (link) {
+        const campaign = campaignOf(link);
+        if (campaign) this.linkCampaign = campaign;
+      }
+      if (/^https?:\/\//i.test(click) && this.transport && this.settings?.enabled) {
+        const transport = this.transport;
+        void transport.send({ url: click, body: '' }).then(
+          (answer) => this.log(`notification open reported (${answer.status})`),
+          (e) => this.log('notification open not reported', e),
+        );
+      }
+      return link;
+    } catch (e) {
+      this.log('notificationOpened failed', e);
+      return null;
+    }
   }
 
   /**
@@ -367,6 +457,7 @@ export class ObservaClient {
       this.timer = setInterval(() => void this.flush(), settings.flushIntervalMs);
       if (this.closed) this.teardown.forEach((undo) => undo());
       void this.flush();
+      void this.syncPush();
     } catch (e) {
       this.ready = true;
       this.log('start failed', e);
@@ -438,6 +529,88 @@ export class ObservaClient {
     this.enqueue('app.opened', { fromBackground: false }, undefined, at);
   }
 
+  /** The saved push token, if any. */
+  private pushRegistration(): PushRegistration | null {
+    try {
+      const saved = JSON.parse(this.cache.get(KEYS.push) ?? 'null') as PushRegistration | null;
+      return saved && typeof saved.token === 'string' && saved.token ? saved : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Who the phone's notifications are for now. */
+  private pushOwner(): string {
+    const userId = this.cache.get(KEYS.userId);
+    return userId ? `u:${userId}` : `a:${this.anonymousId()}`;
+  }
+
+  /**
+   * Sends the saved token unless Observa already has it for whoever is signed in now: after a new token, a sign-in, a
+   * sign-out, or a failed try. Resolves true when Observa has it.
+   */
+  private async syncPush(): Promise<boolean> {
+    try {
+      return await this.sendSavedPush();
+    } catch (e) {
+      this.log('push token not sent', e);
+      return false;
+    }
+  }
+
+  private async sendSavedPush(): Promise<boolean> {
+    const saved = this.pushRegistration();
+    if (!saved || !this.ready || !this.settings?.enabled) return false;
+    const owner = this.pushOwner();
+    if (saved.sentFor === owner) return true;
+    const ok = await this.sendPush('subscribe', saved);
+    const latest = this.pushRegistration();
+    if (ok && latest && latest.token === saved.token && this.pushOwner() === owner) {
+      this.write(KEYS.push, JSON.stringify({ ...latest, sentFor: owner }));
+    }
+    return ok;
+  }
+
+  private async sendPush(action: 'subscribe' | 'unsubscribe', registration: PushRegistration): Promise<boolean> {
+    const settings = this.settings;
+    const transport = this.transport;
+    if (!settings || !transport) return false;
+    const userId = this.cache.get(KEYS.userId);
+    const device: Properties = { provider: registration.provider, token: registration.token };
+    if (action === 'subscribe') {
+      device['name'] = this.deviceName();
+      if (this.appInfo.version) device['appVersion'] = this.appInfo.version;
+    }
+    const answer = await transport.send({
+      url: `${settings.endpoint}${PUSH_PATH}`,
+      body: JSON.stringify({
+        key: settings.key, action, anonymousId: this.anonymousId(), ...(userId ? { userId } : {}), device,
+      }),
+    });
+    const ok = answer.status >= 200 && answer.status < 300;
+    this.log(`push token ${action}: ${ok ? 'done' : `not done (${answer.status})`}`);
+    if (!ok && answer.status >= 400 && answer.status < 500 && answer.status !== 408 && answer.status !== 429) {
+      this.warnOnce(`push-${answer.status}`, `Observa refused the push token (${answer.status}${answer.body ? `: ${answer.body}` : ''}).`);
+    }
+    return ok;
+  }
+
+  /** "Pixel 7 · Android 15", "iPhone · iOS 18.2": which phone, for the person's devices in Observa. */
+  private deviceName(): string {
+    try {
+      const details = this.env.device();
+      const os = (details['os'] ?? {}) as Properties;
+      const device = (details['device'] ?? {}) as Properties;
+      const system = [os['name'], os['version']].filter((v) => typeof v === 'string' && v).join(' ');
+      const ios = this.env.platform === 'IOS';
+      const model = typeof device['model'] === 'string' && device['model']
+        ? device['model'] : ios ? (device['type'] === 'tablet' ? 'iPad' : 'iPhone') : 'Android phone';
+      return system ? `${model} · ${system}` : String(model);
+    } catch {
+      return 'Phone';
+    }
+  }
+
   private onAppState(state: AppStateName): void {
     const was = this.appState;
     this.appState = state;
@@ -450,6 +623,7 @@ export class ObservaClient {
       this.retryAt = 0; // the network may be back: try at once rather than after the backoff
       if (this.settings?.trackAppLifecycle) this.enqueue('app.opened', { fromBackground: true }, undefined, this.now());
       void this.flush();
+      void this.syncPush();
     }
   }
 
