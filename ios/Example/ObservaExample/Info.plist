@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- From Local.xcconfig (ignored by git): OBSERVA_KEY = pk_… -->
+	<key>ObservaKey</key>
+	<string>$(OBSERVA_KEY)</string>
+	<key>ObservaEndpoint</key>
+	<string>$(OBSERVA_ENDPOINT)</string>
+	<!-- Plain http only to Observa on this computer (the simulator reaches it at localhost). -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>observa-example</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>observa-example</string>
+			</array>
+		</dict>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
+</dict>
+</plist>

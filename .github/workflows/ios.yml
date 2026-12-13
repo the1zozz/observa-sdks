@@ -1,0 +1,34 @@
+# The iOS SDK: its tests (on macOS, where the core runs as it does on a phone) and a build for the iOS simulator,
+# with the example app.
+name: iOS SDK
+
+on:
+  push:
+    branches: [main]
+    paths: ["ios/**", "Package.swift", "CONTRACT.md", ".github/workflows/ios.yml"]
+  pull_request:
+    paths: ["ios/**", "Package.swift", "CONTRACT.md", ".github/workflows/ios.yml"]
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: tests and builds
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: swift test
+      - name: Build for iOS
+        run: xcodebuild -scheme Observa -destination 'generic/platform=iOS Simulator' -quiet build
+      - name: Build the example
+        run: >
+          xcodebuild -project ios/Example/ObservaExample.xcodeproj -scheme ObservaExample
+          -destination 'generic/platform=iOS Simulator' -derivedDataPath ios/Example/build
+          CODE_SIGNING_ALLOWED=NO -quiet build

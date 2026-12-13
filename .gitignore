@@ -6,3 +6,5 @@ dist/
 .idea/
 *.iml
 .vscode/
+.build/
+.swiftpm/

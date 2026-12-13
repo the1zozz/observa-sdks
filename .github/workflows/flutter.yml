@@ -1,0 +1,36 @@
+# The Flutter SDK: analysis (the example app included) and its tests, on the current stable Flutter.
+name: Flutter SDK
+
+on:
+  push:
+    branches: [main]
+    paths: ["flutter/**", "CONTRACT.md", ".github/workflows/flutter.yml"]
+  pull_request:
+    paths: ["flutter/**", "CONTRACT.md", ".github/workflows/flutter.yml"]
+
+concurrency:
+  group: flutter-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: flutter stable
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: flutter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter pub get
+        working-directory: flutter/example
+      - run: flutter analyze
+      - run: flutter test
