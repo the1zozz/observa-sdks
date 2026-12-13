@@ -193,7 +193,13 @@ if (initial) { const link = observa.notificationOpened(initial.data); /* … */ 
 The token goes with whoever is signed in: after `identify` the person's notifications come to this phone, and after
 `reset` (sign-out) they stop. `removePushToken()` stops them when the person turns notifications off in your app. A
 token Observa could not take (offline) is sent again by itself at the next launch or return to the app. A token
-Firebase says is gone (the app was removed) is forgotten by Observa.
+Firebase or Apple says is gone (the app was removed) is forgotten by Observa.
+
+**Uninstall tracking.** When Firebase or Apple tells Observa that the app is no longer on a phone, Observa forgets the
+phone and records `app.uninstalled` on the person's timeline (with the device, the app version, and whether a send or
+the daily check found it). The daily check is a setting on the Firebase or Apple connection, off by default: once a
+day, each phone not seen for a day gets a silent notification with nothing to show (`data.observa` is `"check"`). Your
+app needs no code for it; if it handles data messages itself, ignore those. `notificationOpened` returns `null` for them.
 
 ## Your own servers
 
