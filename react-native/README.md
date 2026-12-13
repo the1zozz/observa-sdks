@@ -150,14 +150,19 @@ Not captured yet: native crashes (Java, Kotlin, Objective-C, Swift).
 
 ## Push notifications
 
-Observa sends campaign and journey notifications to the phone through your own Firebase project. The SDK has no
-native code, so your app gets the token from its push library and hands it over; Observa keeps it on the person's
-profile, encrypted, and records push consent.
+Observa sends campaign and journey notifications to the phone through your own Firebase project, or to iPhones
+through Apple directly. The SDK has no native code, so your app gets the token from its push library and hands it
+over; Observa keeps it on the person's profile, encrypted, and records push consent.
 
-1. In the portal, **Engage → Connections → New connection → Push → Firebase**: paste the service account key file from
-   Firebase (Project settings → Service accounts → Generate new private key). One connection reaches Android and,
-   once your Apple key is uploaded to Firebase, iOS. Without one, a development Observa puts the notifications in
-   **Engage → Test inbox** instead of sending them.
+1. In the portal, **Engage → Connections → New connection → Push**:
+   - **Firebase**: paste the service account key file from Firebase (Project settings → Service accounts → Generate
+     new private key). One connection reaches Android and, once your Apple key is uploaded to Firebase, iOS.
+   - **Apple (APNs)**, for iOS without Firebase: paste your `.p8` key (Apple Developer account → Keys, with Apple Push
+     Notifications service), its key ID, your team ID and the app's bundle ID. Choose **Sandbox** for development
+     builds; App Store and TestFlight builds use **Production**.
+
+   Without a connection, a development Observa puts the notifications in **Engage → Test inbox** instead of sending
+   them.
 2. After the person allowed notifications, and at every launch (tokens change now and then):
 
 ```ts
@@ -170,7 +175,7 @@ messaging().onTokenRefresh((t) => observa.setPushToken(t));
 
    With `expo-notifications` instead: `getDevicePushTokenAsync()` gives a Firebase token on Android
    (`setPushToken(token.data)`) and an Apple token on iOS (`setPushToken(token.data, { provider: 'apns' })`, for
-   Observa's Apple connection, which comes later).
+   Observa's Apple connection). On iOS, a tapped notification's data is under `notification.request.trigger.payload`.
 
 3. When the app is opened from a notification, pass its data. For one of Observa's, it reports the open (the
    notification's click in the campaign's results), keeps its campaign tags for the visit, and gives you the link to

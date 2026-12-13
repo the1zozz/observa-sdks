@@ -36,6 +36,12 @@ a Firebase project of your own:
    ```
 4. In the app: **Sign in as rn-user-1**, then **Turn on notifications** and allow them.
 
+**On an iPhone**, without Firebase: it needs a paid Apple Developer account. Create a key with Apple Push
+Notifications service under **Keys**, and in the portal add **Engage → Providers → New → Apple Push Notification
+service** with the `.p8` file, its key ID, your team ID, the bundle ID `com.integralways.observa.example` and the
+environment **Sandbox** (a development build). Then `npx expo run:ios --device` and the same steps; the app registers
+Apple's token by itself on iOS.
+
 Send rn-user-1 a push test from a template, or a journey's push after **Track booking.confirmed**. Tapping the
 notification calls `observa.notificationOpened()`, which counts the open (for a journey or campaign, not a test) and
 shows the link on the screen.

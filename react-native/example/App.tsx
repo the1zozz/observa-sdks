@@ -33,8 +33,10 @@ async function turnOnNotifications(): Promise<string> {
   const { granted } = await Notifications.requestPermissionsAsync();
   if (!granted) return 'notifications not allowed';
   try {
+    // Android gives a Firebase token; iOS gives Apple's own, for Observa's Apple (APNs) connection.
     const { data: token } = await Notifications.getDevicePushTokenAsync();
-    return (await observa.setPushToken(String(token))) ? 'notifications on' : 'push token not registered';
+    const provider = Platform.OS === 'ios' ? 'apns' : 'fcm';
+    return (await observa.setPushToken(String(token), { provider })) ? 'notifications on' : 'push token not registered';
   } catch (e) {
     // Expo Go, or a build without google-services.json (see the README).
     return `no push token: ${e instanceof Error ? e.message : String(e)}`;
@@ -44,9 +46,11 @@ async function turnOnNotifications(): Promise<string> {
 /** The data Observa put on a notification the person tapped. */
 function dataOf(response: Notifications.NotificationResponse): NotificationData {
   const request = response.notification.request;
-  // Android puts a tapped background notification's data on the Firebase message, not always on the content.
-  const trigger = request.trigger as { remoteMessage?: { data?: NotificationData } } | null;
-  const data: NotificationData = { ...(trigger?.remoteMessage?.data ?? {}), ...(request.content.data ?? {}) };
+  // Android puts a tapped background notification's data on the Firebase message, iOS on Apple's payload; not always
+  // on the content.
+  const trigger = request.trigger as { remoteMessage?: { data?: NotificationData }; payload?: NotificationData } | null;
+  const data: NotificationData = { ...(trigger?.payload ?? {}), ...(trigger?.remoteMessage?.data ?? {}), ...(request.content.data ?? {}) };
+  delete data['aps'];
   // Only for this example: Observa on this computer writes its open link with localhost, which the emulator reaches at 10.0.2.2.
   if (Platform.OS === 'android' && typeof data['click'] === 'string' && !process.env.EXPO_PUBLIC_OBSERVA_ENDPOINT) {
     data['click'] = data['click'].replace(/^http:\/\/localhost:8090/, LOCAL_OBSERVA);
