@@ -1,7 +1,9 @@
 import { browserStorage, browserTransport, isBrowser, uuid } from './platform.js';
+import { showMessage } from './inapp-view.js';
+import { MessageCenter } from './messages.js';
 import * as push from './push.js';
 import type {
-  Campaign, ConsentChannels, ConsentOptions, KeyValueStorage, ObservaConfig, ObservaStats, Properties, PushOptions, PushState, TrackedEvent,
+  Campaign, ConsentChannels, ConsentOptions, InAppMessage, KeyValueStorage, ObservaConfig, ObservaStats, Properties, PushOptions, PushState, TrackedEvent,
   TrackOptions, Transport, TransportResponse,
 } from './types.js';
 
@@ -52,7 +54,10 @@ interface Entry {
   bytes: number;
 }
 
-type Settings = Required<Omit<ObservaConfig, 'transport' | 'storage' | 'now' | 'page' | 'visitorHosts'>> & { visitorHosts: string[] };
+type Settings = Required<Omit<ObservaConfig, 'transport' | 'storage' | 'now' | 'page' | 'visitorHosts' | 'onInAppMessage' | 'onInAppClick'>>
+  & { visitorHosts: string[] };
+/** Events the SDK records by itself: a campaign does not answer them, so they do not ask for messages. */
+const AUTOMATIC = new Set(['page.viewed', 'element.clicked']);
 
 /**
  * Browser event client. Every public method swallows its own errors: tracking must never break the host app.
@@ -80,6 +85,7 @@ export class ObservaClient {
   private timer: ReturnType<typeof setInterval> | null = null;
   private teardown: Array<() => void> = [];
   private lastPath: string | null = null;
+  private center: MessageCenter | null = null;
 
   init(config: ObservaConfig): void {
     this.guard('init', () => {
@@ -107,6 +113,7 @@ export class ObservaClient {
         sessionTimeoutMs: config.sessionTimeoutMs ?? 30 * 60_000,
         debug: config.debug ?? false,
         visitorHosts: (config.visitorHosts ?? []).map((h) => String(h).trim().toLowerCase()).filter(Boolean),
+        inAppMessages: config.inAppMessages ?? true,
       };
       this.transport = config.transport ?? browserTransport;
       this.storage = config.storage ?? browserStorage();
@@ -115,6 +122,16 @@ export class ObservaClient {
 
       this.restorePending();
       this.timer = setInterval(() => void this.flush(), this.settings.flushIntervalMs);
+      this.center = new MessageCenter(() => this.messageContext(), this.storage, {
+        popups: this.settings.inAppMessages && isBrowser(),
+        onMessage: config.onInAppMessage,
+        onClick: config.onInAppClick,
+        log: (message, error) => this.log(message, error),
+      }, showMessage, this.now);
+      if (isBrowser() && this.settings.inAppMessages) {
+        this.center.soon(1_000);
+        this.listenForReturn();
+      }
       if (isBrowser()) {
         this.listenForPageExit();
         if (this.settings.autoPageViews) this.listenForRouteChanges();
@@ -150,6 +167,8 @@ export class ObservaClient {
       if (!userId) throw new Error('userId is required');
       this.store()?.set(KEYS.userId, String(userId));
       this.enqueue('$identify', traits);
+      // Once Observa links this browser to the person, their messages are this browser's too.
+      if (this.settings?.inAppMessages) this.center?.soon(4_000);
     });
   }
 
@@ -244,7 +263,52 @@ export class ObservaClient {
       store?.remove(KEYS.userId);
       store?.remove(KEYS.anonymousId);
       store?.remove(KEYS.session);
+      this.center?.clear();
     });
+  }
+
+  // ---- in-app messages ----
+
+  /**
+   * The person's inbox in this browser, newest first, fetched now: messages from campaigns and journeys that keep
+   * them in the inbox, with whether each was read. Resolves to an empty list when Observa can't be reached.
+   */
+  async messages(): Promise<InAppMessage[]> {
+    try {
+      await this.center?.refresh();
+      return this.center?.inbox() ?? [];
+    } catch (e) {
+      this.log('messages failed', e);
+      return [];
+    }
+  }
+
+  /** How many inbox messages are unread, as last fetched. */
+  unreadMessages(): number {
+    return this.center?.unread() ?? 0;
+  }
+
+  /** Called with the inbox whenever it changes (fetched, read, deleted). Returns how to stop. */
+  onMessagesChange(listener: (messages: InAppMessage[]) => void): () => void {
+    return this.center?.onChange(listener) ?? (() => undefined);
+  }
+
+  /** Asks Observa for the person's messages now, and shows a pop-up that is waiting. */
+  async refreshMessages(): Promise<void> {
+    await this.center?.refresh().catch((e) => this.log('refreshMessages failed', e));
+  }
+
+  async markMessageRead(id: string): Promise<void> {
+    await this.center?.mark(id, 'read').catch((e) => this.log('markMessageRead failed', e));
+  }
+
+  async markMessageUnread(id: string): Promise<void> {
+    await this.center?.mark(id, 'unread').catch((e) => this.log('markMessageUnread failed', e));
+  }
+
+  /** Removes the message from the person's inbox, in every browser and app. */
+  async deleteMessage(id: string): Promise<void> {
+    await this.center?.mark(id, 'delete').catch((e) => this.log('deleteMessage failed', e));
   }
 
   /**
@@ -276,6 +340,7 @@ export class ObservaClient {
       if (this.timer) clearInterval(this.timer);
       this.timer = null;
       this.beaconAll();
+      this.center?.stop();
       this.teardown.forEach((undo) => undo());
       this.teardown = [];
       this.closed = true;
@@ -351,6 +416,10 @@ export class ObservaClient {
         const rejected = Math.min(batch.length, this.reportRejections(events, body));
         this.stats_.sent += batch.length - rejected;
         this.stats_.rejected += rejected;
+        // A campaign may answer one of these events with an in-app message: look a moment later.
+        if (settings.inAppMessages && events.some((e) => !e.type.startsWith('$') && !AUTOMATIC.has(e.type))) {
+          this.center?.soon(4_000);
+        }
         this.attempt = 0;
         this.retryAt = 0;
         this.splitTo = 0;
@@ -538,6 +607,20 @@ export class ObservaClient {
   private store(): KeyValueStorage | null {
     if (!this.storage) this.storage = isBrowser() ? browserStorage() : null;
     return this.storage;
+  }
+
+  private messageContext(): { endpoint: string; key: string; anonymousId: string } | null {
+    if (!this.settings || this.closed) return null;
+    return { endpoint: this.settings.endpoint, key: this.settings.key, anonymousId: this.anonymousId() };
+  }
+
+  /** The page comes back to the front: messages may be waiting (at most one fetch per half minute). */
+  private listenForReturn(): void {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') this.center?.soon(0);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    this.teardown.push(() => document.removeEventListener('visibilitychange', onVisible));
   }
 
   private anonymousId(): string {

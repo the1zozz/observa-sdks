@@ -24,6 +24,18 @@ export interface ObservaConfig {
    * `['api.example.com', '*.example.com']`. The page's own origin always gets it; other sites never do.
    */
   visitorHosts?: string[];
+  /**
+   * In-app messages: fetch the person's messages from Observa and show pop-ups by themselves. Default true. With
+   * false nothing is fetched until the page calls `messages()` or `refreshMessages()`, and no pop-up is shown.
+   */
+  inAppMessages?: boolean;
+  /** Before a pop-up is shown: return false to keep it for later (e.g. not during checkout). */
+  onInAppMessage?: (message: InAppMessage) => boolean | void;
+  /**
+   * When a pop-up's button is pressed: return false to open the link yourself (e.g. with your app's router). By
+   * default the SDK opens it, if it is a web page.
+   */
+  onInAppClick?: (message: InAppMessage) => boolean | void;
 
   /** Advanced: replace the network layer (tests, custom proxies). */
   transport?: Transport;
@@ -136,4 +148,33 @@ export interface ObservaStats {
   dropped: number;
   /** How many times a batch waited to be tried again (network down, 408, 429, 5xx). */
   retried: number;
+}
+
+/**
+ * An in-app message from a campaign or journey, for this person: shown once as a pop-up (`popup` while not yet
+ * shown), kept in the inbox (`inbox`) until it expires or is deleted, or both. `language` is the one it was written in
+ * for the person (`ar` reads right to left).
+ */
+export interface InAppMessage {
+  id: string;
+  language: string;
+  title?: string;
+  body: string;
+  /** A picture's address. */
+  image?: string;
+  /** The button's words, and where it goes; without a button the person closes the message. */
+  button?: string;
+  url?: string;
+  display: {
+    layout: 'modal' | 'top' | 'bottom' | 'full';
+    background: string;
+    text: string;
+    accent: string;
+    radius: number;
+  };
+  popup: boolean;
+  inbox: boolean;
+  read: boolean;
+  createdAt: string;
+  expiresAt: string;
 }

@@ -4,7 +4,7 @@ What every Observa SDK does, whatever its language. The web SDK (`web`) and the 
 Python, Ruby and the others are written and reviewed against it. When an SDK cannot do something here, its README says
 so. Behaviour that is not in this contract is not promised to customers.
 
-**Version 1.2 · 2026-12-07** (§5: apps keep their queue across launches). Version 1.1 · 2026-11-24 (§9 rules 8 and 9: one request across services). Version 1 · 2026-11-22: §9 added; §5: page exit within the browser's limit.
+**Version 1.3 · 2026-12-13** (§10: in-app messages for client SDKs). Version 1.2 · 2026-12-07 (§5: apps keep their queue across launches). Version 1.1 · 2026-11-24 (§9 rules 8 and 9: one request across services). Version 1 · 2026-11-22: §9 added; §5: page exit within the browser's limit.
 
 ## 1. Two kinds of SDK
 
@@ -204,7 +204,34 @@ read together:
    the call already has one. A setting may turn tracing off. With OpenTelemetry or Micrometer Tracing in the system, the
    trace is the same one their spans use whenever the request came in with a `traceparent`.
 
-## 10. Configuration
+## 10. In-app messages (client SDKs)
+
+Campaigns and journeys send in-app messages through the In-app channel. Observa keeps each one for the person; a
+client SDK fetches them, shows the pop-ups and gives the app an inbox.
+
+1. **Fetch** `GET {endpoint}/ingest/v1/client/messages?key=<pk>&anonymousId=<this device's anonymous id>`, never with
+   the user id: a device reads the messages of the person its anonymous id was linked to (at sign-in). The answer is
+   `{"messages": [...]}`, newest first, each with `id`, `language`, `title?`, `body`, `image?`, `button?`, `url?`,
+   `display` (`layout`: `modal`, `top`, `bottom` or `full`; `background`, `text` and `accent` as `#rrggbb`; `radius`
+   in pixels), `popup` (still to show), `inbox`, `read`, `createdAt`, `expiresAt`, and the report links `shown` and
+   `click`.
+2. **When:** at start once the app is on screen, when it comes back to the front, a few seconds after `identify`, and
+   a few seconds after a batch with one of the app's own events was accepted; at most once every 30 s. A failed fetch
+   keeps the last list and is not retried before the next occasion.
+3. **Pop-ups:** the newest message with `popup` that this device has not shown, one at a time, unless the app's hook
+   says not now (then it stays for later). Remember shown ids on the device, and `POST` to `shown` (empty body, no
+   answer to read) when it appears. Every word is plain text, never HTML or markup; Arabic (`language` `ar`) is laid
+   out right to left. × (and Escape or a tap outside for a card) closes it.
+4. **The button:** `POST` to `click`, mark it read, close it, then open `url` unless the app's hook says it opens it
+   itself. A web SDK opens only `http` and `https` addresses; an app also opens its own deep links.
+5. **Inbox:** the messages with `inbox`, and `POST {endpoint}/ingest/v1/client/messages` with
+   `{"key", "anonymousId", "id", "action": "read" | "unread" | "delete"}` (JSON or `text/plain`; answer 204) to change
+   them, for the person everywhere.
+6. **`reset()`** forgets the list and the pop-up showing: the next anonymous id is nobody's yet.
+7. Like everything else, none of it may throw into the app or block it; with in-app messages turned off nothing is
+   fetched until the app asks.
+
+## 11. Configuration
 
 | Setting | Server default | Client default |
 |---|---|---|
@@ -220,7 +247,7 @@ read together:
 
 Server SDKs also read `OBSERVA_KEY` and `OBSERVA_ENDPOINT` from the environment when they are not given.
 
-## 11. What every SDK is tested for
+## 12. What every SDK is tested for
 
 Against a fake server, in the SDK's own tests:
 

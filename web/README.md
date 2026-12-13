@@ -326,6 +326,58 @@ medium and campaign brought each visit, and how those visitors convert.
 
 ---
 
+## In-app messages and the inbox
+
+Campaigns and journeys can send an **in-app message**: in the portal, make a template with the channel **In-app**,
+then send it like any other. Observa keeps it for the person, and the SDK shows it on your site:
+
+- **As a pop-up, once:** a card in the middle of the page, a banner at the top or bottom, or the whole screen, in the
+  template's colours. Arabic messages read right to left. The person closes it with ×, Escape or a click outside;
+  its button opens the template's link.
+- **In the inbox:** a template can also keep the message in the person's inbox, until it expires or they delete it.
+  Your site lists it however it likes (see below).
+
+No code is needed for pop-ups. The SDK asks Observa for the person's messages when the page opens, when it comes back
+to the front, soon after `identify`, and soon after one of your own events (a campaign may answer it), at most once
+every 30 seconds. Shown and clicked are reported to Observa by themselves and appear in the campaign's results.
+
+**Who gets them:** the messages of the person this browser belongs to. Before sign-in that is the anonymous visitor;
+after `identify`, the signed-in person, in every browser and app where they signed in. After `reset()` this browser
+starts again with nobody's messages.
+
+**Not now, or your own router:**
+
+```ts
+observa.init({
+  key, endpoint,
+  // Keep pop-ups for later on some pages (they show on the next fetch).
+  onInAppMessage: () => !location.pathname.startsWith('/checkout'),
+  // Open the link with your router instead of a page load.
+  onInAppClick: (message) => {
+    if (message.url?.startsWith(location.origin)) {
+      router.navigateByUrl(new URL(message.url).pathname);
+      return false;
+    }
+  },
+});
+```
+
+`inAppMessages: false` turns pop-ups off and fetches nothing until you ask, for example to draw everything yourself.
+
+**An inbox on your site:**
+
+```ts
+const messages = await observa.messages();        // newest first: { id, title, body, image, button, url, read, createdAt, … }
+const stop = observa.onMessagesChange((list) => render(list));
+observa.unreadMessages();                         // for a badge
+await observa.markMessageRead(message.id);        // also markMessageUnread
+await observa.deleteMessage(message.id);          // gone from the inbox in every browser and app
+```
+
+Every word of a message is plain text: show it with `textContent` (or your framework's normal binding), never as HTML.
+
+---
+
 ## Configuration
 
 Everything you can pass to `observa.init({ … })`:
@@ -342,6 +394,9 @@ Everything you can pass to `observa.init({ … })`:
 | `sessionTimeoutMs` | no | `1800000` (30 min) | Inactivity after which a new session starts. |
 | `debug` | no | `false` | Log what the SDK does to the browser console, including why the server refused an event. Turn it on in development only. |
 | `visitorHosts` | no | `[]` | Your API's hosts on other origins (`api.example.com`, `*.example.com`) that `visitorHeaders(url)` adds the visitor header for. The page's own origin always gets it. |
+| `inAppMessages` | no | `true` | Fetch the person's [in-app messages](#in-app-messages-and-the-inbox) and show pop-ups. With `false`, nothing is fetched until you call `messages()` or `refreshMessages()`. In the script tag: `data-in-app-messages="false"`. |
+| `onInAppMessage` | no | | Called before a pop-up is shown; return `false` to keep it for later. |
+| `onInAppClick` | no | | Called when a pop-up's button is pressed; return `false` to open its link yourself. |
 
 For tests and unusual setups only:
 
@@ -362,6 +417,11 @@ For tests and unusual setups only:
 | `observa.reset()` | Forget the user; new anonymous id and session. |
 | `observa.visitorHeaders(url?)` | `{ 'Observa-Visitor': '<anonymousId>;<sessionId>' }` for your own servers, `{}` for other sites. |
 | `observa.visitorHeader()` | The header's value, or `null` before `init`. |
+| `observa.messages()` | The person's inbox, fetched now, newest first. |
+| `observa.onMessagesChange(listener)` | Called with the inbox whenever it changes; returns how to stop. |
+| `observa.unreadMessages()` | How many inbox messages are unread. |
+| `observa.markMessageRead(id)`, `markMessageUnread(id)`, `deleteMessage(id)` | Change the inbox, in every browser and app of the person. |
+| `observa.refreshMessages()` | Ask Observa for messages now, and show a pop-up that is waiting. |
 | `observa.flush()` | Send one batch now. Returns a promise that never rejects. |
 | `observa.stats()` | `{ queued, sent, rejected, dropped, retried }`, for checking and debugging: see [Check it works](#check-it-works). |
 | `observa.shutdown()` | Stop timers and listeners, and send what is queued. Rarely needed. |
