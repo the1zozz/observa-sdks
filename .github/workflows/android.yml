@@ -1,0 +1,40 @@
+# The Android SDK: its unit tests (on the JVM) and the library and example builds.
+name: Android SDK
+
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", "CONTRACT.md", ".github/workflows/android.yml"]
+  pull_request:
+    paths: ["android/**", "CONTRACT.md", ".github/workflows/android.yml"]
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: unit tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test and build
+        run: ./gradlew --no-daemon :observa-android:testDebugUnitTest :observa-android:assembleRelease :example:assembleDebug
+      - name: Keep the test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdk-android-reports
+          path: android/observa-android/build/reports/tests
