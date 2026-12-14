@@ -36,6 +36,7 @@ try {
       autoPageViews: flag('data-auto-page-views'),
       autoClicks: flag('data-auto-clicks'),
       debug: flag('data-debug'),
+      inAppMessages: flag('data-in-app-messages'),
       visitorHosts: hosts ? hosts.split(',').map((h) => h.trim()).filter(Boolean) : undefined,
     });
   }

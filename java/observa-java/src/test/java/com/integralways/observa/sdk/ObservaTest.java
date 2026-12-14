@@ -23,7 +23,7 @@ import java.util.logging.Logger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-/** The SDK against a fake Observa: the contract's checklist (CONTRACT.md §11). */
+/** The SDK against a fake Observa: the contract's checklist (CONTRACT.md §12). */
 class ObservaTest {
 
     /** Records what was sent, answers what the test says. */

@@ -4,6 +4,20 @@
 script-tag file (`observa.js`) are attached to the GitHub release, and jsDelivr serves the script at the tag. The web
 SDK keeps its own version number.
 
+## 0.8.0 · not released yet
+
+**In-app messages and an inbox** (gap 2):
+
+- Messages that campaigns and journeys send with the new In-app channel show on the page by themselves, once: a card,
+  a banner at the top or bottom, or the whole screen, in the template's colours, right to left in Arabic. They are
+  drawn apart from the site's styles, with every word as text, and close with ×, Escape or a click outside.
+- The SDK asks for them when the page opens, comes back to the front, after `identify` and after your own events, at
+  most every 30 seconds. Shown and clicked count in the campaign's results.
+- `messages()`, `onMessagesChange()`, `unreadMessages()`, `markMessageRead()`, `markMessageUnread()`,
+  `deleteMessage()` and `refreshMessages()` for an inbox on your site.
+- New settings: `inAppMessages` (default true), `onInAppMessage` to keep a pop-up for later, `onInAppClick` to open
+  its link yourself.
+
 ## 0.7.0 · 22 November 2026 (release 0.3.0)
 
 **One person across browser and server** (the SDK contract, §9):
