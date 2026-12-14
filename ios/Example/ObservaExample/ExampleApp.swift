@@ -21,6 +21,8 @@ final class Model: ObservableObject {
     static let shared = Model()
     @Published var push = "Notifications: not asked yet"
     @Published var stats = Observa.stats()
+    /// The person's in-app inbox, kept up to date by Observa.
+    @Published var inbox: [InAppMessage] = []
 }
 
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
@@ -31,6 +33,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         var config = ObservaConfig(key: key, endpoint: info["ObservaEndpoint"] as? String ?? "http://localhost:8090")
         config.debug = true
         Observa.start(config)
+        Observa.onMessagesChange { messages in Model.shared.inbox = messages }
         UNUserNotificationCenter.current().delegate = self
         demo(ProcessInfo.processInfo.environment["OBSERVA_DEMO"])
         return true
@@ -42,6 +45,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
             switch action {
             case "track": Observa.track("demo.button_pressed", ["button": "demo"])
+            case "identify": Observa.identify("ios-demo-user", traits: ["plan": "trial"])
             case "error": Observa.captureError(DemoError.notFound(id: 3), ["where": "demo"])
             case "crash-objc": _ = NSArray()[3]
             case "crash-swift": fatalError("The example crashed on purpose")
@@ -107,6 +111,27 @@ struct ContentView: View {
                     action("Crash the app (Swift)") { fatalError("The example crashed on purpose") }
                     action("Sign out (reset)") { Observa.reset() }
                     action("Send now") { Observa.flush() }
+                    action("Refresh messages") { Observa.refreshMessages() }
+                }
+                Section(header: Text("Inbox (\(model.inbox.filter { !$0.read }.count) unread)")) {
+                    if model.inbox.isEmpty { Text("Empty.").foregroundColor(.secondary) }
+                    ForEach(model.inbox, id: \.id) { message in
+                        VStack(alignment: message.language == "ar" ? .trailing : .leading, spacing: 6) {
+                            if let title = message.title { Text(title).font(.headline) }
+                            Text(message.body)
+                            HStack {
+                                Button(message.read ? "Mark unread" : "Mark read") {
+                                    message.read ? Observa.markMessageUnread(message.id) : Observa.markMessageRead(message.id)
+                                }
+                                Spacer()
+                                Button("Delete", role: .destructive) { Observa.deleteMessage(message.id) }
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                        .frame(maxWidth: .infinity, alignment: message.language == "ar" ? .trailing : .leading)
+                        .multilineTextAlignment(message.language == "ar" ? .trailing : .leading)
+                        .listRowBackground(message.read ? nil : Color.teal.opacity(0.08))
+                    }
                 }
             }
             .navigationTitle("Observa example")

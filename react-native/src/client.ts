@@ -1,8 +1,9 @@
 import type {
-  AppInfo, AppStateName, Campaign, ConsentChannels, ConsentOptions, Environment, ErrorOptions, KeyValueStorage,
-  NavigationRefLike, NotificationData, ObservaConfig, ObservaStats, Properties, PushProvider, PushTokenOptions, TrackedEvent,
+  AppInfo, AppStateName, Campaign, ConsentChannels, ConsentOptions, Environment, ErrorOptions, InAppMessage,
+  KeyValueStorage, NavigationRefLike, NotificationData, ObservaConfig, ObservaStats, Properties, PushProvider, PushTokenOptions, TrackedEvent,
   TrackOptions, Transport, TransportResponse,
 } from './types';
+import { MessageCenter, type MessageContext, type Popup } from './messages';
 
 export const SDK_VERSION = '0.1.0';
 export const LIBRARY = '@observa/react-native';
@@ -56,7 +57,13 @@ interface Entry {
   bytes: number;
 }
 
-type Settings = Required<Omit<ObservaConfig, 'transport' | 'storage' | 'now' | 'app' | 'visitorHosts' | 'service'>> & {
+/** Events the SDK records by itself: a campaign doesn't answer them, so they don't prompt a look for messages. */
+const AUTOMATIC = new Set(['screen.viewed', 'app.opened', 'app.backgrounded', 'app.installed', 'app.updated']);
+/** How long after sign-in or one of the app's events the SDK looks for messages a campaign may have sent. */
+const MESSAGE_DELAY_MS = 4_000;
+
+type Settings = Required<Omit<ObservaConfig, 'transport' | 'storage' | 'now' | 'app' | 'visitorHosts' | 'service'
+  | 'onInAppMessage' | 'onInAppClick'>> & {
   visitorHosts: string[];
   service?: string;
 };
@@ -105,6 +112,7 @@ export class ObservaClient {
   private linkCampaign: Campaign | undefined;
   private errorTimes: number[] = [];
   private reportingError = false;
+  private center: MessageCenter | null = null;
 
   constructor(private readonly env: Environment) {}
 
@@ -138,6 +146,7 @@ export class ObservaClient {
         requestTimeoutMs: config.requestTimeoutMs ?? 10_000,
         enabled: config.enabled ?? true,
         debug: config.debug ?? false,
+        inAppMessages: config.inAppMessages ?? true,
         visitorHosts: (config.visitorHosts ?? []).map((h) => String(h).trim().toLowerCase()).filter(Boolean),
         service: config.service ?? config.app?.id ?? undefined,
       };
@@ -149,6 +158,16 @@ export class ObservaClient {
       this.now = config.now ?? (() => Date.now());
       this.startedAt = this.now();
       this.appInfo = clean(config.app ?? {});
+      const settings = this.settings;
+      this.center = new MessageCenter(() => this.messageContext(), {
+        get: (key) => this.cache.get(key) ?? null,
+        set: (key, value) => this.write(key, value),
+      }, {
+        popups: settings.inAppMessages,
+        onMessage: config.onInAppMessage,
+        onClick: config.onInAppClick,
+        log: (message, error) => this.log(message, error),
+      }, (url) => this.env.openUrl?.(url), this.now);
       if (config.storage) {
         this.storage = config.storage;
       } else {
@@ -227,6 +246,7 @@ export class ObservaClient {
       this.write(KEYS.userId, String(userId));
       this.enqueue('$identify', traits, undefined, at);
       void this.syncPush();
+      if (this.settings?.inAppMessages) this.center?.soon(MESSAGE_DELAY_MS);
     });
   }
 
@@ -278,6 +298,7 @@ export class ObservaClient {
       this.erase(KEYS.userId);
       this.erase(KEYS.anonymousId);
       this.erase(KEYS.session);
+      this.center?.clear();
       void this.syncPush();
     });
   }
@@ -355,6 +376,66 @@ export class ObservaClient {
     }
   }
 
+  // ---- in-app messages ----
+
+  /**
+   * The person's inbox on this phone, newest first, fetched now: messages from campaigns and journeys that keep them
+   * in the inbox, with whether each was read. Resolves to an empty list when Observa can't be reached.
+   */
+  async messages(): Promise<InAppMessage[]> {
+    try {
+      await this.whenReady();
+      await this.center?.refresh();
+      return this.center?.inbox() ?? [];
+    } catch (e) {
+      this.log('messages failed', e);
+      return [];
+    }
+  }
+
+  /** How many inbox messages are unread, as last fetched. */
+  unreadMessages(): number {
+    return this.center?.unread() ?? 0;
+  }
+
+  /** Called with the inbox whenever it changes (fetched, read, deleted). Returns how to stop. */
+  onMessagesChange(listener: (messages: InAppMessage[]) => void): () => void {
+    return this.center?.onChange(listener) ?? (() => undefined);
+  }
+
+  /** Asks Observa for the person's messages now, and shows a pop-up that is waiting. */
+  async refreshMessages(): Promise<void> {
+    try {
+      await this.whenReady();
+      await this.center?.refresh();
+    } catch (e) {
+      this.log('refreshMessages failed', e);
+    }
+  }
+
+  async markMessageRead(id: string): Promise<void> {
+    await this.center?.mark(id, 'read').catch((e) => this.log('markMessageRead failed', e));
+  }
+
+  async markMessageUnread(id: string): Promise<void> {
+    await this.center?.mark(id, 'unread').catch((e) => this.log('markMessageUnread failed', e));
+  }
+
+  /** Removes the message from the person's inbox, on every phone and browser. */
+  async deleteMessage(id: string): Promise<void> {
+    await this.center?.mark(id, 'delete').catch((e) => this.log('deleteMessage failed', e));
+  }
+
+  /** For `<ObservaMessages />`: told the pop-up to draw, or null. Returns how to stop. */
+  watchPopup(viewer: (popup: Popup | null) => void): () => void {
+    try {
+      return this.center?.watchPopup(viewer) ?? (() => undefined);
+    } catch (e) {
+      this.log('watchPopup failed', e);
+      return () => undefined;
+    }
+  }
+
   /**
    * The visitor header for a request to your own servers, `<anonymousId>;<sessionId>`, or null before the client is
    * ready. Your servers' SDKs read it, so their events and errors land on this person. Never the user id.
@@ -426,6 +507,7 @@ export class ObservaClient {
       this.timer = null;
       this.teardown.forEach((undo) => undo());
       this.teardown = [];
+      this.center?.stop();
       await this.saveQueue();
     } catch (e) {
       this.log('shutdown failed', e);
@@ -458,6 +540,7 @@ export class ObservaClient {
       if (this.closed) this.teardown.forEach((undo) => undo());
       void this.flush();
       void this.syncPush();
+      if (settings.inAppMessages && this.appState !== 'background') this.center?.soon(1_000);
     } catch (e) {
       this.ready = true;
       this.log('start failed', e);
@@ -624,6 +707,7 @@ export class ObservaClient {
       if (this.settings?.trackAppLifecycle) this.enqueue('app.opened', { fromBackground: true }, undefined, this.now());
       void this.flush();
       void this.syncPush();
+      if (this.settings?.inAppMessages) this.center?.soon(0);
     }
   }
 
@@ -773,6 +857,10 @@ export class ObservaClient {
         const rejected = Math.min(batch.length, this.reportRejections(events, body));
         this.stats_.sent += batch.length - rejected;
         this.stats_.rejected += rejected;
+        // A campaign may answer one of these events with an in-app message: look a moment later.
+        if (settings.inAppMessages && events.some((e) => !e.type.startsWith('$') && !AUTOMATIC.has(e.type))) {
+          this.center?.soon(MESSAGE_DELAY_MS);
+        }
         this.attempt = 0;
         this.retryAt = 0;
         this.splitTo = 0;
@@ -925,6 +1013,12 @@ export class ObservaClient {
     } catch (e) {
       this.log(`could not remove ${key}`, e);
     }
+  }
+
+  /** Who asks for messages: only once the saved state is read, so the anonymous id is this phone's own. */
+  private messageContext(): MessageContext | null {
+    if (!this.settings?.enabled || !this.ready || this.closed) return null;
+    return { endpoint: this.settings.endpoint, key: this.settings.key, anonymousId: this.anonymousId() };
   }
 
   private anonymousId(): string {

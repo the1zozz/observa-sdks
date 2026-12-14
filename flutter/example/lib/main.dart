@@ -30,6 +30,8 @@ void _demo() {
   if (demo.isEmpty) return;
   Future<void>.delayed(const Duration(seconds: 3), () {
     switch (demo) {
+      case 'identify':
+        Observa.identify('flutter-demo-user', {'plan': 'trial'});
       case 'track':
         Observa.track('demo.button_pressed', {'button': 'demo'});
       case 'error':
@@ -49,10 +51,13 @@ class ExampleApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
         title: 'Observa example',
         navigatorObservers: [ObservaNavigatorObserver()],
+        // Shows Observa's in-app pop-ups over every screen.
+        builder: (context, child) => ObservaMessages(child: child!),
         initialRoute: 'Home',
         routes: {
           'Home': (_) => const HomePage(),
           'Details': (_) => Scaffold(appBar: AppBar(title: const Text('Details'))),
+          'Inbox': (_) => const InboxPage(),
         },
       );
 }
@@ -97,6 +102,7 @@ class _HomePageState extends State<HomePage> {
               }),
               ('Fail without a catch', () => Future<void>.error(StateError('The example failed on purpose'))),
               ('Open the details screen', () => Navigator.of(context).pushNamed('Details')),
+              ('Open the inbox', () => Navigator.of(context).pushNamed('Inbox')),
               ('Sign out (reset)', Observa.reset),
               ('Send now', Observa.flush),
             ])
@@ -107,4 +113,63 @@ class _HomePageState extends State<HomePage> {
           ],
         ),
       );
+}
+
+/// The person's in-app messages: fetched when the screen opens, kept up to date while it is open.
+class InboxPage extends StatefulWidget {
+  const InboxPage({super.key});
+
+  @override
+  State<InboxPage> createState() => _InboxPageState();
+}
+
+class _InboxPageState extends State<InboxPage> {
+  List<InAppMessage>? messages;
+  late final void Function() stop;
+
+  @override
+  void initState() {
+    super.initState();
+    stop = Observa.onMessagesChange((list) => setState(() => messages = list));
+    Observa.messages().then((list) {
+      if (mounted) setState(() => messages = list);
+    });
+  }
+
+  @override
+  void dispose() {
+    stop();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final list = messages;
+    return Scaffold(
+      appBar: AppBar(title: Text('Inbox (${Observa.unreadMessages()} unread)'), actions: [
+        IconButton(icon: const Icon(Icons.refresh), tooltip: 'Refresh', onPressed: Observa.refreshMessages),
+      ]),
+      body: list == null
+          ? const Center(child: CircularProgressIndicator())
+          : list.isEmpty
+              ? const Center(child: Text('No messages'))
+              : ListView(children: [
+                  for (final m in list)
+                    Directionality(
+                      textDirection: m.language == 'ar' ? TextDirection.rtl : TextDirection.ltr,
+                      child: ListTile(
+                        title: Text(m.title ?? m.body,
+                            style: TextStyle(fontWeight: m.read ? FontWeight.normal : FontWeight.bold)),
+                        subtitle: m.title == null ? null : Text(m.body),
+                        onTap: () => m.read ? Observa.markMessageUnread(m.id) : Observa.markMessageRead(m.id),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.delete_outline),
+                          tooltip: 'Delete',
+                          onPressed: () => Observa.deleteMessage(m.id),
+                        ),
+                      ),
+                    ),
+                ]),
+    );
+  }
 }

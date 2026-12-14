@@ -179,9 +179,19 @@ async function settle(ms = 1_000) {
   await vi.advanceTimersByTimeAsync(ms);
 }
 
+/** Every request for in-app messages (the SDK uses fetch for them), answered with `inbox`. */
+let messageRequests: Array<{ url: string; init?: { method?: string; body?: string } }> = [];
+let inbox: unknown[] = [];
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  messageRequests = [];
+  inbox = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
+    messageRequests.push({ url, init });
+    return { ok: true, status: 200, json: async () => ({ messages: structuredClone(inbox) }) };
+  }));
 });
 
 afterEach(async () => {
@@ -189,6 +199,7 @@ afterEach(async () => {
   clients = [];
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('events', () => {
@@ -745,3 +756,64 @@ describe('push notifications', () => {
   });
 });
 
+
+describe('in-app messages (contract §10)', () => {
+  const fetches = () => messageRequests.filter((r) => !r.init?.method).map((r) => r.url);
+
+  it('looks once the app is on screen, with this phone\'s anonymous id', async () => {
+    const { storage } = await launch();
+    expect(fetches()).toEqual([]);
+    await settle(1_000);
+    const anonymousId = storage.data.get('observa.aid');
+    expect(fetches()).toEqual([`http://observa.test/ingest/v1/client/messages?key=pk_test&anonymousId=${anonymousId}`]);
+  });
+
+  it('looks again soon after sign-in and after one of the app\'s own events, but not after its own', async () => {
+    const { client } = await launch();
+    await settle(1_000);
+    expect(fetches()).toHaveLength(1);
+
+    client.screen('Home');
+    await client.flush();
+    await settle(31_000);
+    expect(fetches()).toHaveLength(1);
+
+    client.track('booking.confirmed');
+    await client.flush();
+    await settle(31_000);
+    expect(fetches()).toHaveLength(2);
+
+    client.identify('user-1');
+    await settle(31_000);
+    expect(fetches()).toHaveLength(3);
+  });
+
+  it('looks when the app comes back to the front', async () => {
+    const { phone, clock } = await launch();
+    await settle(1_000);
+    clock.t += 31_000;
+    phone.goTo('background');
+    phone.goTo('active');
+    await settle(10);
+    expect(fetches()).toHaveLength(2);
+  });
+
+  it('fetches nothing by itself when turned off, but still when the app asks', async () => {
+    const { client } = await launch({ inAppMessages: false });
+    client.identify('user-1');
+    await settle(31_000);
+    expect(fetches()).toEqual([]);
+    inbox = [{ id: 'm1', language: 'en', body: 'Hello', display: {}, popup: false, inbox: true, read: false }];
+    expect((await client.messages()).map((m) => m.id)).toEqual(['m1']);
+    expect(client.unreadMessages()).toBe(1);
+  });
+
+  it('forgets the inbox on sign-out', async () => {
+    const { client } = await launch();
+    inbox = [{ id: 'm1', language: 'en', body: 'Hello', display: {}, popup: false, inbox: true, read: false }];
+    await client.refreshMessages();
+    expect(client.unreadMessages()).toBe(1);
+    client.reset();
+    expect(client.unreadMessages()).toBe(0);
+  });
+});

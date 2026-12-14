@@ -17,11 +17,14 @@
     "prepack": "npm run build"
   },
   "peerDependencies": {
-    "react-native": ">=0.72"
+    "react-native": ">=0.72",
+    "@types/react": "*",
+    "react": ">=18"
   },
   "license": "UNLICENSED",
   "private": false,
   "devDependencies": {
+    "@types/react": "^19.3.3",
     "typescript": "5.8",
     "vitest": "^5.0.2"
   },
@@ -30,5 +33,10 @@
     "url": "git+https://github.com/the1zozz/observa-sdks.git",
     "directory": "react-native"
   },
-  "homepage": "https://github.com/the1zozz/observa-sdks/tree/main/react-native"
+  "homepage": "https://github.com/the1zozz/observa-sdks/tree/main/react-native",
+  "peerDependenciesMeta": {
+    "@types/react": {
+      "optional": true
+    }
+  }
 }

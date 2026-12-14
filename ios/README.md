@@ -187,6 +187,63 @@ The token goes with whoever is signed in: after `identify` the person's notifica
 token Observa could not take (offline) is sent again by itself at the next launch or return to the app. A token Apple
 says is gone (the app was removed) is forgotten by Observa, and the person's profile records the uninstall.
 
+## In-app messages and the inbox
+
+Campaigns and journeys can send an **in-app message**: in the portal, make a template with the channel **In-app**,
+then send it like any other. Observa keeps it for the person, and the SDK shows it in your app:
+
+- **As a pop-up, once:** in a window of its own above the app, a card in the middle of the screen, a card at the top or
+  bottom, or the whole screen, in the template's colours. Arabic messages read right to left. The person closes it with
+  × or a tap outside a card; its button opens the template's link.
+- **In the inbox:** a template can also keep the message in the person's inbox, until it expires or they delete it.
+  Your app lists it however it likes (see below).
+
+No code is needed for pop-ups, in SwiftUI or UIKit. The SDK asks Observa for the person's messages at start, when the
+app comes back to the front, soon after `identify`, and soon after one of your own events (a campaign may answer it),
+at most once every 30 seconds. A pop-up waits until the app is on screen. Shown and clicked are reported to Observa by
+themselves and appear in the campaign's results.
+
+**Who gets them:** the messages of the person this phone belongs to. Before sign-in that is the anonymous visitor;
+after `identify`, the signed-in person, on every phone and browser where they signed in. After `reset()` the phone
+starts again with nobody's messages.
+
+**Not now, or your own navigation** (both on the main thread):
+
+```swift
+var config = ObservaConfig(key: key, endpoint: endpoint)
+// Keep pop-ups for later on some screens (they show on the next fetch).
+config.onInAppMessage = { _ in !Router.shared.isCheckout }
+// Open the app's own links yourself; the SDK opens anything else with UIApplication.open.
+config.onInAppClick = { message in
+    guard let url = message.url, url.hasPrefix("myapp://") else { return true }
+    Router.shared.open(url)
+    return false
+}
+Observa.start(config)
+```
+
+The button opens web pages and your app's own links (`myapp://…`), never `javascript:`, `data:` or `file:` addresses.
+`inAppMessages = false` turns pop-ups off and fetches nothing until you ask, for example to draw everything yourself.
+
+**An inbox screen:**
+
+```swift
+final class Inbox: ObservableObject {
+    @Published var messages: [InAppMessage] = []
+    private var token: UUID?
+    init() { token = Observa.onMessagesChange { [weak self] in self?.messages = $0 } }   // on the main thread
+    deinit { Observa.removeMessagesListener(token) }
+}
+
+Observa.refreshMessages()            // fetch now, e.g. when the screen opens
+Observa.unreadMessages()             // for a badge
+Observa.markMessageRead(message.id)  // also markMessageUnread
+Observa.deleteMessage(message.id)    // gone from the inbox on every phone and browser
+```
+
+Each message has `id`, `title`, `body`, `image`, `button`, `url`, `read`, `language`, `createdAt` and `expiresAt`.
+Show its words as plain text; with `language` `ar`, lay them out right to left.
+
 ## Your own servers
 
 When the app calls your own API, pass the visitor header, so your servers' events and errors land on the same person
@@ -221,6 +278,9 @@ The header goes only to the hosts you list (`*.example.com` matches every subdom
 | `visitorHosts` | none | Your API's hosts, for `visitorHeaders(for:)` |
 | `enabled` | `true` | `false` records and sends nothing, e.g. in tests |
 | `debug` | `false` | Logs what the SDK does to the console, prefixed `[observa]` |
+| `inAppMessages` | `true` | Fetch in-app messages and show pop-ups by themselves |
+| `onInAppMessage` | none | Before a pop-up: return `false` to keep it for later |
+| `onInAppClick` | none | When a pop-up's button is pressed: return `false` to open the link yourself |
 
 ## Check it works
 
@@ -255,6 +315,10 @@ All on `Observa`:
 | `notificationOpened(userInfo)` | Reports the open of Observa's notification, returns its link (or nil) |
 | `isSilent(userInfo)` | True for a message only Observa needs: show nothing |
 | `reset()` | Sign-out: forget the person, start a new visitor |
+| `messages()`, `unreadMessages()` | The inbox as last fetched, and how many are unread |
+| `onMessagesChange(_:)`, `removeMessagesListener(_:)` | Told the inbox when it changes, on the main thread |
+| `refreshMessages()` | Asks Observa for the person's messages now |
+| `markMessageRead(_:)`, `markMessageUnread(_:)`, `deleteMessage(_:)` | Changes an inbox message, for the person everywhere |
 | `visitorHeaders(for:)`, `visitorHeader()` | The header for your own servers |
 | `flush()` | Starts sending what is queued |
 | `stats()` | Queued, sent, rejected, dropped, retried |

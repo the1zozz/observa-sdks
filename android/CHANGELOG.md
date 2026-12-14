@@ -20,3 +20,7 @@ The first version, for Android 6 (API 23) or later, in Kotlin and callable from 
   `removePushToken`; the open of Observa's notifications is reported by itself, and `notificationOpened(intent)`
   returns the link to open; `isSilent(data)` for Observa's quiet install check.
 - **Your servers:** `visitorHeaders(url)` for the hosts in `visitorHosts`.
+- **In-app messages:** the person's pop-ups from campaigns and journeys, shown over the activity in front (a card, a
+  top or bottom card, or the whole screen; right to left for Arabic) and reported shown and clicked; an inbox with
+  `messages`, `addMessagesListener`, `markMessageRead`, `markMessageUnread` and `deleteMessage`. `inAppMessages`,
+  `onInAppMessage` and `onInAppClick` in the config.

@@ -5,9 +5,11 @@ import 'package:flutter/widgets.dart';
 
 import 'src/client.dart';
 import 'src/flutter_environment.dart';
+import 'src/inapp_view.dart';
 import 'src/types.dart';
 
-export 'src/types.dart' show ObservaConfig, ObservaStats, PushProvider;
+export 'src/types.dart'
+    show InAppDisplay, InAppMessage, InAppMessageFilter, ObservaConfig, ObservaStats, PushProvider;
 
 /// Start it once, in `main`, before `runApp`:
 /// ```dart
@@ -92,6 +94,29 @@ class Observa {
   /// True for a message only Observa needs, e.g. its quiet check that the app is still installed: show nothing.
   static bool isSilent(Map<String, Object?>? data) => data?['observa'] == 'check';
 
+  // ---- in-app messages ----
+
+  /// The person's inbox on this phone, newest first, fetched now: messages from campaigns and journeys that keep them
+  /// in the inbox, with whether each was read. Empty when Observa can't be reached.
+  static Future<List<InAppMessage>> messages() => _client?.messages() ?? Future.value(const []);
+
+  /// How many inbox messages are unread, as last fetched.
+  static int unreadMessages() => _client?.unreadMessages() ?? 0;
+
+  /// Called with the inbox whenever it changes (fetched, read, deleted). Returns how to stop; call it in `dispose`.
+  static void Function() onMessagesChange(void Function(List<InAppMessage> messages) listener) =>
+      _client?.onMessagesChange(listener) ?? () {};
+
+  /// Asks Observa for the person's messages now, and shows a pop-up that is waiting.
+  static Future<void> refreshMessages() => _client?.refreshMessages() ?? Future.value();
+
+  static Future<void> markMessageRead(String id) => _client?.markMessage(id, 'read') ?? Future.value();
+
+  static Future<void> markMessageUnread(String id) => _client?.markMessage(id, 'unread') ?? Future.value();
+
+  /// Removes the message from the person's inbox, on every phone and browser.
+  static Future<void> deleteMessage(String id) => _client?.markMessage(id, 'delete') ?? Future.value();
+
   // ---- your servers ----
 
   /// `<anonymousId>;<sessionId>` for the `Observa-Visitor` header of a request to your own servers, or null before the
@@ -133,4 +158,20 @@ class ObservaNavigatorObserver extends NavigatorObserver {
 
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => _record(previousRoute);
+}
+
+/// Shows Observa's in-app pop-ups. Put it once around the app, in your `MaterialApp` (or `CupertinoApp`):
+/// ```dart
+/// MaterialApp(builder: (context, child) => ObservaMessages(child: child!), …)
+/// ```
+/// A pop-up opens as a dialog on the app's navigator: the back button, × and a tap outside a card close it. Pop-ups
+/// wait until this is on screen, so none is counted as shown that nobody saw.
+class ObservaMessages extends StatelessWidget {
+  const ObservaMessages({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      PopupHost(watch: (viewer) => Observa._client?.watchPopup(viewer) ?? () {}, child: child);
 }

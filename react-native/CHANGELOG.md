@@ -5,6 +5,11 @@
 
 ## Unreleased
 
+- **In-app messages:** `<ObservaMessages />` shows the person's in-app pop-ups from campaigns and journeys (a card,
+  a top or bottom card, or the whole screen; right to left for Arabic) and reports them shown and clicked.
+  `useObservaInbox()` and `messages()`, `onMessagesChange`, `markMessageRead`, `markMessageUnread` and `deleteMessage`
+  give the app an inbox. `inAppMessages`, `onInAppMessage` and `onInAppClick` in `init`. Needs Observa with in-app
+  messages.
 - **Push notifications:** `setPushToken(token, { provider })` gives Observa the phone's Firebase (or Apple) token, which
   Observa keeps on the person's profile with push consent; it follows sign-in and sign-out and is sent again when it
   could not be. `removePushToken()` stops the notifications. `notificationOpened(data)` reports that the app was opened

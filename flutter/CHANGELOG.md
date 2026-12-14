@@ -3,6 +3,15 @@
 `observa_flutter` is installed from this repository at a release tag (`path: flutter`), as the other SDKs are released
 from the same tag. It keeps its own version number, sent with every event.
 
+## Unreleased
+
+- **In-app messages:** `ObservaMessages` (in `MaterialApp.builder`) shows the person's in-app pop-ups from campaigns
+  and journeys (a card, a top or bottom card, or the whole screen; right to left for Arabic) as a dialog on the app's
+  navigator, and reports them shown and clicked. `messages()`, `onMessagesChange`, `unreadMessages`,
+  `refreshMessages`, `markMessageRead`, `markMessageUnread` and `deleteMessage` give the app an inbox.
+  `inAppMessages`, `onInAppMessage` and `onInAppClick` in `ObservaConfig`. Now depends on `url_launcher` to open a
+  message's link. Needs Observa with in-app messages.
+
 ## 0.1.0 · not released yet
 
 The first version, for Flutter 3.10 or later on Android and iOS. Plain Dart with no native code of its own; it depends

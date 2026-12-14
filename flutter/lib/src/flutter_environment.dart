@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'client.dart';
 import 'types.dart';
@@ -19,6 +20,21 @@ class FlutterEnvironment implements Environment {
 
   @override
   Transport transport(Duration timeout) => httpTransport(timeout);
+
+  @override
+  Fetch fetch(Duration timeout) => httpFetch(timeout);
+
+  @override
+  void openUrl(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    // A web page in the browser, the app's own link in the app that handles it.
+    unawaited(launchUrl(uri, mode: LaunchMode.externalApplication)
+        .catchError((Object e) {
+      debugPrint('[observa] could not open $url: $e');
+      return false;
+    }));
+  }
 
   @override
   DateTime now() => DateTime.now();
@@ -142,6 +158,24 @@ class _PreferencesStore implements KeyValueStore {
   Future<void> remove(String key) async {
     await (await _get).remove(key);
   }
+}
+
+/// A GET with a timeout; a network error or a timeout answers status 0.
+Fetch httpFetch(Duration timeout) {
+  final client = HttpClient()
+    ..connectionTimeout = timeout
+    ..userAgent = '$library/$sdkVersion';
+  return (String url) async {
+    try {
+      final request = await client.getUrl(Uri.parse(url)).timeout(timeout);
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final response = await request.close().timeout(timeout);
+      final text = await response.transform(utf8.decoder).join().timeout(timeout);
+      return TransportResponse(response.statusCode, body: text);
+    } catch (_) {
+      return const TransportResponse(0);
+    }
+  };
 }
 
 /// A POST with a timeout; a network error or a timeout answers status 0, which is retried.

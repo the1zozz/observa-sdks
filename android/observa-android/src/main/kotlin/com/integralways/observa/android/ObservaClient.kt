@@ -28,6 +28,10 @@ private const val MAX_EARLY_CALLS = 1_000
 private const val SAVE_DELAY_MS = 1_000L
 /** How long a crashing thread waits for the SDK to record its error. */
 private const val CRASH_WAIT_MS = 2_000L
+/** How long after sign-in or one of the app's events the SDK looks for messages a campaign may have sent. */
+private const val MESSAGE_DELAY_MS = 4_000L
+/** Events the SDK records by itself: a campaign doesn't answer them, so they don't prompt a look for messages. */
+private val AUTOMATIC = setOf("screen.viewed", "app.opened", "app.backgrounded", "app.installed", "app.updated")
 
 internal object Keys {
     const val ANONYMOUS_ID = "observa.aid"
@@ -36,7 +40,9 @@ internal object Keys {
     const val QUEUE = "observa.queue"
     const val APP = "observa.app"
     const val PUSH = "observa.push"
-    val ALL = listOf(ANONYMOUS_ID, USER_ID, SESSION, QUEUE, APP, PUSH)
+    /** The in-app pop-ups this phone has shown, newest last. */
+    const val SHOWN = "observa.shown"
+    val ALL = listOf(ANONYMOUS_ID, USER_ID, SESSION, QUEUE, APP, PUSH, SHOWN)
 }
 
 private class Entry(val event: JSONObject, val bytes: Int)
@@ -127,6 +133,8 @@ internal class ObservaClient(private val env: Environment) {
     private var linkCampaign: Map<String, String>? = null
     private val errorTimes = ArrayDeque<Long>()
     private val reportedOpens = LinkedHashSet<String>()
+    /** The person's in-app messages; null until `init`, and when the SDK is off. */
+    @Volatile internal var messages: MessageCenter? = null
 
     // ---- start ----
 
@@ -165,6 +173,14 @@ internal class ObservaClient(private val env: Environment) {
             if (storage == null) {
                 env.warn("no storage: every launch is a new visitor, and events not yet sent are lost when the app closes.")
             }
+            messages = MessageCenter(
+                env, transport!!, ::messageContext,
+                object : SavedState {
+                    override fun get(key: String): String? = synchronized(lock) { cache[key] }
+                    override fun put(key: String, value: String) = synchronized(lock) { write(key, value) }
+                },
+                config.inAppMessages, config.onInAppMessage, config.onInAppClick,
+            ) { message, error -> log(message, error) }
             if (config.captureErrors) teardown += env.onUncaughtException { _, error -> onUncaught(error) }
             // Now, not once the saved state is read: the first activity may come before that.
             teardown += env.onAppState { state -> call("app state") { at -> onAppState(state, at) } }
@@ -202,6 +218,7 @@ internal class ObservaClient(private val env: Environment) {
             }
             pump()
             syncPush(null)
+            if (config!!.inAppMessages && appState == AppState.ACTIVE) messages?.soon(1_000)
         } catch (e: Exception) {
             ready = true
             log("start failed", e)
@@ -285,6 +302,7 @@ internal class ObservaClient(private val env: Environment) {
         write(Keys.USER_ID, userId)
         enqueue("\$identify", traits, null, at)
         env.scheduler.execute { syncPush(null) }
+        if (config?.inAppMessages == true) messages?.soon(MESSAGE_DELAY_MS)
     }
 
     fun setProfile(properties: Map<String, Any?>) = call("setProfile") { at ->
@@ -320,6 +338,7 @@ internal class ObservaClient(private val env: Environment) {
         erase(Keys.USER_ID)
         erase(Keys.ANONYMOUS_ID)
         erase(Keys.SESSION)
+        messages?.clear()
         env.scheduler.execute { syncPush(null) }
     }
 
@@ -552,6 +571,7 @@ internal class ObservaClient(private val env: Environment) {
                 timer = null
                 teardown.forEach { it.cancel() }
                 teardown.clear()
+                messages?.stop()
                 saveQueue(now = true)
             }
         } catch (e: Exception) {
@@ -578,6 +598,7 @@ internal class ObservaClient(private val env: Environment) {
                 }
                 env.scheduler.execute { pump() }
                 env.scheduler.execute { syncPush(null) }
+                if (config?.inAppMessages == true) messages?.soon(0)
             }
         }
     }
@@ -594,6 +615,7 @@ internal class ObservaClient(private val env: Environment) {
             currentScreen = shown.name
             enqueue("screen.viewed", mapOf("name" to shown.name), null, at)
         }
+        messages?.activityShown()
     }
 
     // ---- errors ----
@@ -747,6 +769,12 @@ internal class ObservaClient(private val env: Environment) {
             sent += batch.size - refused
             rejected += refused
             log("sent ${batch.size - refused} events" + if (refused > 0) ", $refused refused" else "")
+            // A campaign may answer one of these events with an in-app message: look a moment later.
+            if (config?.inAppMessages == true && batch.any { entry ->
+                    entry.event.optString("type").let { !it.startsWith("$") && it !in AUTOMATIC }
+                }) {
+                messages?.soon(MESSAGE_DELAY_MS)
+            }
             attempt = 0
             retryAt = 0
             splitTo = 0
@@ -897,6 +925,13 @@ internal class ObservaClient(private val env: Environment) {
         } catch (e: Exception) {
             log("could not remove $key", e)
         }
+    }
+
+    /** Who asks for messages: only once the saved state is read, so the anonymous id is this phone's own. */
+    private fun messageContext(): MessageContext? = synchronized(lock) {
+        val config = config
+        if (config == null || !config.enabled || !ready || closed) null
+        else MessageContext(endpoint, config.key, anonymousId())
     }
 
     private fun anonymousId(): String = cache[Keys.ANONYMOUS_ID] ?: uuid().also { write(Keys.ANONYMOUS_ID, it) }

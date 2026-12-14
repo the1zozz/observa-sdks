@@ -60,6 +60,12 @@ class FakeEnvironment implements Environment {
   List<String> get types => [for (final e in events) e['type'] as String];
   List<Request> get pushes => requests.where((r) => r.url.endsWith('/client/push')).toList();
 
+  /// What a message fetch answers, and the fetches made.
+  List<Map<String, Object?>> inbox = [];
+  int fetchStatus = 200;
+  final List<String> fetches = [];
+  final List<String> opened = [];
+
   @override
   String get platform => 'ANDROID';
 
@@ -72,6 +78,16 @@ class FakeEnvironment implements Environment {
         if (offline) return const TransportResponse(0);
         return answers.isEmpty ? const TransportResponse(202, body: '{"accepted":1,"rejected":0}') : answers.removeAt(0);
       };
+
+  @override
+  Fetch fetch(Duration timeout) => (url) async {
+        fetches.add(url);
+        if (offline) return const TransportResponse(0);
+        return TransportResponse(fetchStatus, body: jsonEncode({'messages': inbox}));
+      };
+
+  @override
+  void openUrl(String url) => opened.add(url);
 
   @override
   DateTime now() => clock();

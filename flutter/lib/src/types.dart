@@ -18,6 +18,9 @@ class ObservaConfig {
     this.visitorHosts = const [],
     this.enabled = true,
     this.debug = false,
+    this.inAppMessages = true,
+    this.onInAppMessage,
+    this.onInAppClick,
   });
 
   /// The source's publishable key (`pk_…`). A secret key (`sk_…`) is refused: anyone can read an app's keys.
@@ -58,6 +61,82 @@ class ObservaConfig {
 
   /// Prints what the SDK does, prefixed `[observa]`.
   final bool debug;
+
+  /// Shows in-app pop-ups by themselves, once `ObservaMessages` is in the app. The inbox works either way.
+  final bool inAppMessages;
+
+  /// Asked before a pop-up is shown: false keeps it for later, e.g. not during checkout.
+  final InAppMessageFilter? onInAppMessage;
+
+  /// Called when a pop-up's button is pressed: false stops the SDK from opening the link, e.g. to use the app's own
+  /// navigation.
+  final InAppMessageFilter? onInAppClick;
+}
+
+/// Asked about a message; false stops what would happen next.
+typedef InAppMessageFilter = bool Function(InAppMessage message);
+
+/// How a message looks, as chosen in Observa.
+class InAppDisplay {
+  const InAppDisplay({
+    this.layout = 'modal',
+    this.background = '#ffffff',
+    this.text = '#111827',
+    this.accent = '#0f766e',
+    this.radius = 12,
+  });
+
+  /// `modal` (a card in the middle), `top`, `bottom` or `full` (the whole screen).
+  final String layout;
+
+  /// `#rrggbb` colours: the card, its words, and the button.
+  final String background;
+  final String text;
+  final String accent;
+
+  /// The card's corners, in points.
+  final int radius;
+}
+
+/// One in-app message for the person on this phone: a pop-up, an inbox message, or both.
+class InAppMessage {
+  const InAppMessage({
+    required this.id,
+    required this.language,
+    this.title,
+    required this.body,
+    this.image,
+    this.button,
+    this.url,
+    this.display = const InAppDisplay(),
+    this.popup = false,
+    this.inbox = false,
+    this.read = false,
+    this.createdAt = '',
+    this.expiresAt = '',
+  });
+
+  final String id;
+
+  /// The language it is written in, e.g. `ar`: Arabic reads right to left.
+  final String language;
+  final String? title;
+  final String body;
+
+  /// A picture's address.
+  final String? image;
+
+  /// The button's words, and where it goes; without a button the person closes the message.
+  final String? button;
+  final String? url;
+  final InAppDisplay display;
+  final bool popup;
+  final bool inbox;
+  final bool read;
+
+  /// ISO-8601 times.
+  final String createdAt;
+  final String expiresAt;
 }
 
 /// What the client has done since it started.
@@ -115,6 +194,9 @@ class TransportResponse {
 /// Posts `body` (JSON) to `url`; never throws.
 typedef Transport = Future<TransportResponse> Function(String url, String body);
 
+/// Gets `url`; never throws.
+typedef Fetch = Future<TransportResponse> Function(String url);
+
 /// Where the SDK keeps what lasts between launches.
 abstract class KeyValueStore {
   Future<String?> get(String key);
@@ -129,7 +211,11 @@ abstract class Environment {
   String get platform;
   KeyValueStore? storage();
   Transport transport(Duration timeout);
+  Fetch fetch(Duration timeout);
   DateTime now();
+
+  /// Opens a link from a message's button: a web page, or one of the app's own links.
+  void openUrl(String url);
 
   /// os, device, screen, locale: the `context` of every event.
   Map<String, Object?> device();

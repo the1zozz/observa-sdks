@@ -118,6 +118,49 @@ public enum Observa {
         userInfo["observa"] as? String == "check"
     }
 
+    // MARK: - in-app messages
+
+    /// The person's inbox, newest first, as last fetched: messages from campaigns and journeys that keep them in the
+    /// inbox, with whether each was read. `refreshMessages()` or `onMessagesChange` to have it fetched.
+    public static func messages() -> [InAppMessage] {
+        client?.messages?.inbox() ?? []
+    }
+
+    /// How many inbox messages are unread, as last fetched (for a badge).
+    public static func unreadMessages() -> Int {
+        client?.messages?.unread() ?? 0
+    }
+
+    /// Called with the inbox, on the main thread, whenever it changes (fetched, read, deleted). Keep the token and
+    /// pass it to `removeMessagesListener` when the screen goes.
+    @discardableResult
+    public static func onMessagesChange(_ listener: @escaping ([InAppMessage]) -> Void) -> UUID? {
+        client?.messages?.addListener(listener)
+    }
+
+    public static func removeMessagesListener(_ token: UUID?) {
+        guard let token = token else { return }
+        client?.messages?.removeListener(token)
+    }
+
+    /// Asks Observa for the person's messages now (the listeners hear the answer), and shows a pop-up that is waiting.
+    public static func refreshMessages() {
+        client?.messages?.refresh()
+    }
+
+    public static func markMessageRead(_ id: String) {
+        client?.messages?.mark(id, "read")
+    }
+
+    public static func markMessageUnread(_ id: String) {
+        client?.messages?.mark(id, "unread")
+    }
+
+    /// Removes the message from the person's inbox, on every phone and browser.
+    public static func deleteMessage(_ id: String) {
+        client?.messages?.mark(id, "delete")
+    }
+
     // MARK: - your servers
 
     /// `<anonymousId>;<sessionId>` for the `Observa-Visitor` header of a request to your own servers, or nil before the

@@ -47,7 +47,71 @@ public class ObservaConfig(
 
     /** Logs what the SDK does to Logcat, tag `Observa`. */
     public var debug: Boolean = false
+
+    /**
+     * In-app messages: fetch the person's messages from Observa and show pop-ups by themselves, over the activity in
+     * front. With false nothing is fetched until the app calls [Observa.refreshMessages], and no pop-up is shown.
+     */
+    public var inAppMessages: Boolean = true
+
+    /** Before a pop-up is shown: return false to keep it for later (e.g. not during checkout). */
+    public var onInAppMessage: InAppMessageFilter? = null
+
+    /**
+     * When a pop-up's button is pressed: return false to open the link yourself (e.g. with your app's navigation). By
+     * default the SDK opens it with an `ACTION_VIEW` intent: a web page or one of the app's own links.
+     */
+    public var onInAppClick: InAppClickHandler? = null
 }
+
+/** Decides whether a pop-up shows now; false keeps it for later. */
+public fun interface InAppMessageFilter {
+    public fun show(message: InAppMessage): Boolean
+}
+
+/** Called when a pop-up's button is pressed; false means the app opens the link itself. */
+public fun interface InAppClickHandler {
+    public fun open(message: InAppMessage): Boolean
+}
+
+/** Told the inbox whenever it changes (fetched, read, deleted), on the main thread. */
+public fun interface InboxListener {
+    public fun changed(messages: List<InAppMessage>)
+}
+
+/** How a pop-up looks: `modal` (a card in the middle), `top`, `bottom` or `full`; colours as `#rrggbb`. */
+public class InAppDisplay(
+    public val layout: String,
+    public val background: String,
+    public val text: String,
+    public val accent: String,
+    /** The corners' radius, in dp. */
+    public val radius: Int,
+)
+
+/**
+ * An in-app message from a campaign or journey, for this person: shown once as a pop-up ([popup] while not yet
+ * shown), kept in the inbox ([inbox]) until it expires or is deleted, or both. [language] is the one it was written in
+ * for the person (`ar` reads right to left).
+ */
+public class InAppMessage(
+    public val id: String,
+    public val language: String,
+    public val title: String?,
+    public val body: String,
+    /** A picture's address. */
+    public val image: String?,
+    /** The button's words, and where it goes; without a button the person closes the message. */
+    public val button: String?,
+    public val url: String?,
+    public val display: InAppDisplay,
+    public val popup: Boolean,
+    public val inbox: Boolean,
+    public val read: Boolean,
+    /** ISO-8601 times. */
+    public val createdAt: String,
+    public val expiresAt: String,
+)
 
 /** What the client has done since it started. */
 public data class ObservaStats(
@@ -80,6 +144,9 @@ internal class TransportResponse(val status: Int, val body: String? = null, val 
 internal fun interface Transport {
     /** Posts `body` (JSON) to `url`; never throws. Called on the SDK's own thread, never the app's. */
     fun send(url: String, body: String): TransportResponse
+
+    /** Reads `url`; never throws. */
+    fun get(url: String): TransportResponse = TransportResponse(0)
 }
 
 /** Where the SDK keeps what lasts between launches. */
@@ -132,4 +199,16 @@ internal interface Environment {
 
     fun log(message: String, error: Throwable? = null)
     fun warn(message: String)
+
+    /**
+     * Shows a pop-up over the activity in front, and returns how to take it away; null when no activity is in front
+     * (then it waits). `clicked` and `closed` come on the main thread.
+     */
+    fun showMessage(message: InAppMessage, clicked: () -> Unit, closed: () -> Unit): Cancellable? = null
+
+    /** Opens a link the way the phone does. */
+    fun openUrl(url: String) = Unit
+
+    /** Runs `task` on the main thread (the app's listeners expect it there). */
+    fun onMain(task: () -> Unit) = task()
 }

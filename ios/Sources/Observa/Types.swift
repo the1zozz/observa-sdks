@@ -32,6 +32,15 @@ public struct ObservaConfig {
     /// Logs what the SDK does, with the prefix `[observa]`.
     public var debug = false
 
+    /// In-app messages: fetch the person's messages from Observa and show pop-ups by themselves, over the app. With
+    /// false nothing is fetched until the app calls `Observa.refreshMessages()`, and no pop-up is shown.
+    public var inAppMessages = true
+    /// Before a pop-up is shown: return false to keep it for later (e.g. not during checkout). On the main thread.
+    public var onInAppMessage: ((InAppMessage) -> Bool)?
+    /// When a pop-up's button is pressed: return false to open the link yourself (e.g. with your app's navigation). By
+    /// default the SDK opens it with `UIApplication.open`: a web page or one of the app's own links. On the main thread.
+    public var onInAppClick: ((InAppMessage) -> Bool)?
+
     public init(key: String, endpoint: String) {
         self.key = key
         self.endpoint = endpoint
@@ -72,6 +81,38 @@ public struct ConsentOptions {
     }
 }
 
+/// An in-app message from a campaign or journey, for this person: shown once as a pop-up (`popup` while not yet
+/// shown), kept in the inbox (`inbox`) until it expires or is deleted, or both. `language` is the one it was written in
+/// for the person (`ar` reads right to left).
+public struct InAppMessage: Equatable {
+    /// How it looks: `modal` (a card in the middle), `top`, `bottom` or `full`; colours as `#rrggbb`.
+    public struct Display: Equatable {
+        public var layout: String
+        public var background: String
+        public var text: String
+        public var accent: String
+        /// The corners' radius, in points.
+        public var radius: Int
+    }
+
+    public var id: String
+    public var language: String
+    public var title: String?
+    public var body: String
+    /// A picture's address.
+    public var image: String?
+    /// The button's words, and where it goes; without a button the person closes the message.
+    public var button: String?
+    public var url: String?
+    public var display: Display
+    public var popup: Bool
+    public var inbox: Bool
+    public var read: Bool
+    /// ISO-8601 times.
+    public var createdAt: String
+    public var expiresAt: String
+}
+
 /// Whose servers deliver the phone's notifications: Apple's directly, or Firebase's.
 public enum PushProvider: String {
     case apns
@@ -88,6 +129,12 @@ struct TransportResponse {
 protocol Transport {
     /// Posts `body` (JSON) to `url` and waits for the answer; never throws. Called on the SDK's own queue.
     func send(url: String, body: Data) -> TransportResponse
+    /// Reads `url` and waits for the answer; never throws.
+    func get(url: String) -> TransportResponse
+}
+
+extension Transport {
+    func get(url: String) -> TransportResponse { TransportResponse(status: 0) }
 }
 
 /// Where the SDK keeps what lasts between launches.
@@ -135,6 +182,22 @@ protocol Environment: AnyObject {
 
     func log(_ message: String)
     func warn(_ message: String)
+
+    /// Shows a pop-up over the app, and returns how to take it away; nil when the app is not on screen (then it
+    /// waits). `clicked` and `closed` come on the main thread.
+    func showMessage(_ message: InAppMessage, clicked: @escaping () -> Void, closed: @escaping () -> Void) -> Cancellable?
+    /// Opens a link the way the phone does.
+    func openUrl(_ url: String)
+    /// Runs `task` on the main thread (the app's listeners expect it there).
+    func onMain(_ task: @escaping () -> Void)
+}
+
+extension Environment {
+    func showMessage(_ message: InAppMessage, clicked: @escaping () -> Void, closed: @escaping () -> Void) -> Cancellable? {
+        nil
+    }
+    func openUrl(_ url: String) {}
+    func onMain(_ task: @escaping () -> Void) { task() }
 }
 
 struct CrashReport {

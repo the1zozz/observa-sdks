@@ -15,6 +15,7 @@ interface ReactNative {
   AppState: { currentState?: string | null; addEventListener(type: 'change', listener: (state: AppStateName) => void): { remove(): void } };
   Linking: {
     getInitialURL(): Promise<string | null>;
+    openURL(url: string): Promise<unknown>;
     addEventListener(type: 'url', listener: (event: { url: string }) => void): { remove(): void };
   };
 }
@@ -58,6 +59,10 @@ export function nativeEnvironment(): Environment {
     },
 
     initialUrl: () => RN.Linking.getInitialURL(),
+
+    openUrl(url) {
+      RN.Linking.openURL(url).catch(() => undefined);
+    },
 
     onUrl(listener) {
       const subscription = RN.Linking.addEventListener('url', (event) => listener(event.url));
